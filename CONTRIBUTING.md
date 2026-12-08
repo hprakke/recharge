@@ -48,6 +48,8 @@ workflow.
 
 ## Building from source
 
+Setup and full build/test commands: [`docs/local-setup.md`](docs/local-setup.md).
+
 Each component builds on its own; you rarely need the whole thing at once.
 
 | Component | Toolchain | Notes |

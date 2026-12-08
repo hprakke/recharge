@@ -1,0 +1,50 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Recharge: a community launcher + mod toolkit for the Unity game IGTAP. Start with `docs/repo-structure.md` (the authoritative map) and `CONTRIBUTING.md`.
+
+## Pushing = releasing
+
+CI publishes straight to the community update hub/CDN (not GitHub releases): **`dev` → beta channel, `master` → stable channel**. The branch tip *is* the release, so never push to `dev`/`master` casually — do work on a feature branch. `update-hub.yml` fires on pushes touching `app/**` (except `app/src/maps/**`), `loader/**`, `electron/**`, `next/**`, `content/**`, `launcher/**` and the `tools/` build scripts; `amp-hub.yml` publishes only the Amplifier editor on `app/src/maps/**` changes. Directory paths are referenced by CI and build scripts — treat them as an API and grep `.github/workflows/` before moving anything.
+
+## Components (what's live vs. legacy)
+
+- **`next/` — the shipping app.** A .NET 10 host (`Recharge.App`) rendering a TypeScript/HTML UI in WebView2 (Windows) / WebKitGTK (Linux). It is a mirror synced from a separate `recharge-next` tree (`next/DO-NOT-EDIT.txt`); never move/rename/restructure files under `next/`. In practice recent fixes in this repo are made directly to files under `next/src/` — keep edits in place and layout unchanged. Key projects:
+  - `Recharge.App` — host, native shell (`Windows/`, `Native/`), JS bridge (`Bridge/`), features (Library, Social, Amp, Settings, Updates…). UI source is `ui-src/` (`.ts` stripped to `.js` by `next/tools/build-ui.mjs` into the generated, untracked `ui/`).
+  - The in-game loader ("RechargeLoader 2"): `Recharge.Loader` (Unity runtime: bootstrap/host/ticker), `Recharge.Loader.Core` (logic, mod discovery, skins/maps file handling), `Recharge.ModApi` (what mods compile against), built-in modules `Recharge.Module.Maps` / `.Skins` / `.Net`, and `Recharge.Patcher` (patches the game's `Assembly-CSharp.dll`).
+  - `Recharge.Server` (social server: DMs, servers, voice; the update hub/library/accounts are the separate `recharge-hub` repo), `Recharge.Net`/`Recharge.Relay`/`Recharge.Link` (networking), `Recharge.MapDoc` (map document model), `Recharge.Core` (shared models/JSON).
+- **`launcher/`** — Rust bootstrapper users download; installs/updates the app from the hub, self-rolls-back bad updates. `.cargo/config.toml` statically links the CRT on Windows (required on clean installs).
+- **`app/`** — the old Tauri app. Superseded, but **still a live source**: CI reads `app/src/version.json` (base version) and `app/live.json` (API level), `app/src/beta.json` holds the beta build number (bumped in "Beta build N" commits), and `app/src/maps/**` is the **old** Amplifier editor (still published by `amp-hub.yml` for old installs; a copy runs in `next/` as `ui-src/amp-legacy` via a Tauri shim). The live editor is `next/src/Recharge.App/ui-src/amp/`.
+- **`loader/`** — the earlier RechargeLoader (decompile-patch-rebuild pipeline in `build-loader.ps1`). Docs (`loader/docs/`) still describe the mod API concepts; the current loader lives in `next/src/Recharge.Loader*`.
+- **`electron/`** — not legacy: a small runner the app downloads on demand to play Unity WebGL builds of old IGTAP versions.
+- `content/` (bundled content + `build-index.js` → `index.json`), `installer/` (NSIS/shell/PKGBUILD bootstrap installers), `tools/` (publish/build scripts, bots, `course-solver/`).
+
+## Committed loader binaries (common pitfall)
+
+The loader/module projects reference Unity and the game's DLLs from a local IGTAP install (`GameManagedDir`, defaulting to the Linux Steam path; pass `-p:GameManagedDir=...` on Windows). Without the game they compile **nothing** (`<Compile Remove="**/*.cs" />`), so CI cannot build them. Instead the built DLLs are committed in `next/src/Recharge.App/loader/*.dll` and shipped as content. **Any change to `Recharge.Loader*`, `Recharge.ModApi`, or `Recharge.Module.*` source must be rebuilt against the game and the DLLs re-staged into that folder in the same commit** — otherwise the fix silently doesn't ship (this has happened; see commit 7f38ce3). Stage with `tools/stage-loader.sh` (the `stage-loader` skill).
+
+## Build / test commands
+
+Local Windows dev (setup: `docs/local-setup.md`); shell scripts run in Git Bash. Skills: `build-app`, `stage-loader`, `run-tests`; path-scoped rules in `.claude/rules/`. The game folder comes from the `IGTAP_DIR` env var. Backlog: `docs/backlog.md`.
+
+```bash
+# App (next/)
+node next/tools/build-ui.mjs
+dotnet publish next/src/Recharge.App -c Release -r win-x64 --self-contained -o next/publish/windows-x64   # or linux-x64
+bash tools/build-next-dir.sh --platform windows-x64 --publish next/publish/windows-x64 --out dist/windows-x64
+
+# Loader module, e.g. after editing Skins (needs the game installed)
+dotnet build next/src/Recharge.Module.Skins -c Release -p:GameManagedDir="<IGTAP>/IGTAPfullGame_Data/Managed"
+
+# Launcher
+cargo build --release --manifest-path launcher/Cargo.toml
+```
+
+`next/Directory.Build.props` sets `TreatWarningsAsErrors` and nullable enabled — warnings fail the build.
+
+Tests: there are no .NET test projects. `app/tests/*.test.mjs` are standalone Node scripts (no framework/package install; they load source via `vm` with mocked `invoke`) — run one with `node app/tests/<name>.test.mjs` (paths resolve via `import.meta.url`, so any cwd works). They cover the legacy `app/src` UI and Amplifier editor, not `next/`. `launcher/tests/integration.sh` is the launcher integration test. CI's exact build commands are in `.github/workflows/update-hub.yml`.
+
+`tools/game-input.ps1` drives the running game for ad-hoc verification (screenshots land in `tools/shot-*.png`, gitignored).
