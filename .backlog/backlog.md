@@ -43,11 +43,12 @@ Large
 ## App UI (`next/src/Recharge.App/ui-src`)
 
 Bugs
-- [ ] 8. Update redirect (mods, skins, maps) only goes to maps updates, not the relevant one
+- [x] 8. Update redirect (mods, skins, maps) only goes to maps updates, not the relevant one — fixed upstream in df38cd1 (Home "Update all"); verified, record on branch `fix/8-update-redirect`
 - [ ] 9. New hub usernames default to green instead of white
 - [ ] 11. Settings icon is weirdly shaped
 - [ ] 17. Playlist errors
 - [ ] 25. Save file rename box overflows the tile borders
+- [ ] 43. Home "Updates available" card: skin and background rows read "? → 1.0.0". They're tracked by revision, but the label (`pages/home.ts` `miniRow(...)` call in the updates strip, ~line 400) uses revision only for maps, so it should read "Revision 0 → 1". Found during #8; repro: `.backlog/items/8-update-redirect/fake-updates.js` (on `fix/8-update-redirect`)
 - [ ] 32. Forum issues (misc.)
 
 Features
