@@ -19,6 +19,7 @@ public static class GameWin32 {
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
     [DllImport("user32.dll")] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+    [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
     public struct RECT { public int Left, Top, Right, Bottom; }
 
@@ -69,8 +70,10 @@ public static class GameWin32 {
     }
 
     public static void HoldKey(ushort vk, int holdMs) {
-        var down = new INPUT { type = INPUT_KEYBOARD, u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk } } };
-        var up = new INPUT { type = INPUT_KEYBOARD, u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, dwFlags = KEYEVENTF_KEYUP } } };
+        // Unity's Input System reads raw input by scan code: a key sent with wScan = 0 never reaches it (clicks do).
+        var scan = (ushort)MapVirtualKey(vk, 0); // MAPVK_VK_TO_VSC
+        var down = new INPUT { type = INPUT_KEYBOARD, u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, wScan = scan } } };
+        var up = new INPUT { type = INPUT_KEYBOARD, u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = KEYEVENTF_KEYUP } } };
         SendInput(1, new[] { down }, Marshal.SizeOf(typeof(INPUT)));
         System.Threading.Thread.Sleep(holdMs);
         SendInput(1, new[] { up }, Marshal.SizeOf(typeof(INPUT)));

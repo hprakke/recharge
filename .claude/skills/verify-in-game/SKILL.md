@@ -9,6 +9,11 @@ Windows only. Needs the game (`IGTAP_DIR`), Steam running, and the loader instal
 `key`/`click` are pre-allowed (no prompt), so **before each input sequence tell the user "hands off mouse/keyboard for
 ~N s"** — once per sequence, not per keypress.
 
+**The game window takes focus and covers the editor, so the user can't answer while it is up.** Ask every question
+(repro, what to click, OK to start a run / touch the save) **before** launching the game. If a question comes up
+mid-session, close the game first (`window.recharge.call('game.close')`), then ask; relaunch after the answer. Never
+open an AskUserQuestion dialog while the game is running.
+
 1. **App + loader:** use the `run-app` skill to launch the app (default isolated data is fine). Check the loader:
    `node tools/devtools.js eval "window.recharge.call('loader.status')"` → `state`: `installed` / `notinstalled` / other.
    - **Changing the loader in the user's game (install / repair / uninstall) — ALWAYS ask the user first, every time,**
