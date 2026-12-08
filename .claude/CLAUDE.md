@@ -64,7 +64,7 @@ source without re-staged DLLs (escape: `[loader-source-only]` in the message, on
 ## Testing (every backlog item)
 
 Every fix/feature follows the `test-cases` skill: test table first, a regression test that **fails before and passes
-after**, `tools/ui-snapshot.mjs` before/after diff (visual + navigation + behaviour, judged together — it's a game), and the
+after**, `tools/ui-snapshot.mjs --item <#>` before/after diff (visual + navigation + behaviour, judged together — it's a game; media masked and hub data replayed so live content isn't a false change), and the
 `smoke-test` checklist (`docs/smoke-test.md`) before a PR. PRs use `.github/pull_request_template.md`.
 
 - `next/` tests live in root `tests/` (never inside `next/`): `dotnet test tests/dotnet/Recharge.Tests` (xUnit, game-independent projects only) and `node next/tools/build-ui.mjs && node --test tests/ui/` (imports the built `ui/`).
@@ -73,4 +73,4 @@ after**, `tools/ui-snapshot.mjs` before/after diff (visual + navigation + behavi
 - Unity/in-game behaviour can't be unit-tested: scripted `verify-in-game` steps with screenshot + log evidence; each in-game fix adds a smoke flow.
 - CI only builds/publishes (`.github/workflows/update-hub.yml`); it runs no tests (proposal in `docs/dev-workflow.md`).
 
-In-game checks (Windows): `tools/game.ps1` (wait/shot/key/click/log, wraps `tools/game-input.ps1`; output in `.run-app/`, gitignored) — see the `verify-in-game` skill.
+In-game checks (Windows): `tools/game.ps1` (wait/shot/key/click/log, wraps `tools/game-input.ps1`; ad-hoc output in `.run-app/`, item evidence in `.backlog/items/<#>-<slug>/evidence/`, both gitignored) — see the `verify-in-game` skill.

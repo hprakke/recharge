@@ -28,11 +28,12 @@ Visuals, navigation and behaviour are judged together.
 
 ### Regression proof
 
-<!-- Test name + output failing on the base commit, then passing with the fix. -->
+<!-- Test name + output failing on the base commit, then passing with the fix (evidence/regression-before.txt, -after.txt). -->
 
 ### UI snapshot diff / in-game evidence
 
-<!-- ui-snapshot compare summary table + diff images; verify-in-game screenshots + log lines. -->
+<!-- ui-snapshot compare summary table (evidence/snapshots/diff-before-after.md) + diff images; verify-in-game
+     screenshots + log lines. Files live in evidence/ (gitignored): name them here. -->
 
 ## Change notes
 

@@ -14,9 +14,10 @@ Follow every step in order. Tell the user which step you're on; show progress, n
   - Feature: what done looks like, scope limits, which screens/flows, anything it must not change.
   - Both: acceptance criteria — these become the test cases.
 - Skip questions the code, backlog or `docs/` already answer.
-- Create the item file `.backlog/items/<#>-<slug>.md` from `.backlog/items/_template.md` (or resume it if it exists):
-  record the questions and answers and the acceptance criteria. Mark the item `[~]` in `.backlog/backlog.md` with a
-  link to the file. Keep this file current through every later step — it is the item's record.
+- Create the item folder `.backlog/items/<#>-<slug>/` (or resume it): `README.md` from `.backlog/items/_template.md`
+  with the questions and answers and the acceptance criteria. Mark the item `[~]` in `.backlog/backlog.md` with a link
+  to the folder. Keep `README.md` current through every later step — it is the item's record. All evidence for the
+  item (snapshots, screenshots, logs, test output) goes in its `evidence/` subfolder (gitignored), not `.run-app/`.
 
 ## 2. Branch
 - Never work on `dev`/`master` (team rule for us: branch off `dev`, PR into `dev`). If on one, propose
@@ -30,7 +31,7 @@ Follow every step in order. Tell the user which step you're on; show progress, n
   (log it; remove only if the fix needs it).
 
 ## 4. Tests first — `test-cases` skill
-Test table shown to the user, regression test written and **failing**, `ui-snapshot capture before` for app changes,
+Test table shown to the user, regression test written and **failing**, `ui-snapshot capture before --item <#>` for app changes,
 failing in-game evidence for game bugs.
 
 ## 5. Implement
@@ -40,7 +41,8 @@ failing in-game evidence for game bugs.
 
 ## 6. Verify — visuals, navigation and behaviour together
 - `run-tests` (regression test now passes, all suites green).
-- App: `run-app` + `ui-snapshot capture after` → `compare before after`; every change intended or fixed.
+- App: `run-app` + `ui-snapshot capture after --item <#> --replay before` → `compare before after --item <#>`; every
+  change intended or fixed.
 - Game: `verify-in-game` (warn before input). Add a smoke flow for in-game fixes.
 
 ## 7. Local code review
@@ -51,9 +53,9 @@ failing in-game evidence for game bugs.
 Relevant flows always; the full checklist before a PR.
 
 ## 9. Change notes and docs
-- Complete the item file: change notes, test table with results, regression proof (fail → pass), snapshot/in-game
+- Complete the item record (`README.md`): change notes, test table with results, regression proof (fail → pass), snapshot/in-game
   evidence, review findings, smoke results.
-- Draft the PR body from `.github/pull_request_template.md`, filled from the item file. Save it as `.run-app/pr-<#>.md`
+- Draft the PR body from `.github/pull_request_template.md`, filled from the item file. Save it as `.backlog/items/<#>-<slug>/pr.md`
   and show it.
 - Update anything the change made stale: `.claude/skills`, `.claude/rules`, `.claude/CLAUDE.md`, `docs/` (architecture
   verdicts, smoke flows). Mark the item `[x]` in `.backlog/backlog.md` when the PR merges (`[~]` until then).
@@ -61,5 +63,5 @@ Relevant flows always; the full checklist before a PR.
 ## 10. Commit, push, PR — ask every time
 - **Ask before committing** (show the file list + message). Commit message ends with the attribution lines.
 - **Ask before pushing** — push the branch to **`fork`** (`git push -u fork <branch>`; the user has no write access to `origin` = SumDumIdiut/recharge). Never push `dev`/`master`.
-- **Ask before opening the PR** into `SumDumIdiut/recharge:dev`: `gh pr create --repo SumDumIdiut/recharge --base dev --head hprakke:<branch> --draft --body-file .run-app/pr-<#>.md`, or give the user `https://github.com/SumDumIdiut/recharge/compare/dev...hprakke:recharge:<branch>` when `gh` is unavailable.
+- **Ask before opening the PR** into `SumDumIdiut/recharge:dev`: `gh pr create --repo SumDumIdiut/recharge --base dev --head hprakke:<branch> --draft --body-file .backlog/items/<#>-<slug>/pr.md`, or give the user `https://github.com/SumDumIdiut/recharge/compare/dev...hprakke:recharge:<branch>` when `gh` is unavailable.
 - Approval for one of these never carries over to the next.

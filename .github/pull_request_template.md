@@ -25,7 +25,7 @@
 
 ### UI snapshot diff (before → after)
 
-<!-- node tools/ui-snapshot.mjs compare before after — paste the summary table; attach diff images for changed routes.
+<!-- node tools/ui-snapshot.mjs compare before after --item <#> — paste the summary table; attach diff images for changed routes.
      Visual, navigation and behaviour changes are judged together: every change is either intended (explain) or a regression. -->
 
 ### Smoke test

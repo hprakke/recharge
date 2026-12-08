@@ -4,7 +4,7 @@ Run before every PR into `dev`. Visuals, navigation and behaviour are checked to
 if it looks right, the right things are reachable, and it does the right thing (no failed bridge calls / JS errors /
 loader exceptions beyond the known ones below).
 
-App flows are covered by `node tools/ui-snapshot.mjs` (capture `before` on the base, `after` with the change, compare).
+App flows are covered by `node tools/ui-snapshot.mjs` (capture `before` on the base, `after --replay before` with the change, compare; `--item <#>` keeps it with the backlog item).
 In-game flows use the `verify-in-game` skill: each step = screenshot + `Player.log` lines + `game.state`.
 
 **Grows with every in-game fix:** add the flow that proves the fix stays fixed (tag it with the backlog number).

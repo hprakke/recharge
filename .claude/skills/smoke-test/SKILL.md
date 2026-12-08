@@ -6,8 +6,8 @@ description: Run the docs/smoke-test.md regression checklist (app + in-game) and
 # Smoke test
 
 1. **Automated suites first** (`run-tests` skill). Stop on failures.
-2. **App flows (A*)**: `tools/run-app.ps1`, then `node tools/ui-snapshot.mjs capture after` (default routes cover A1–A5).
-   If a `before` capture from the base exists, `compare before after`; otherwise review each route's PNG, `.nav.json`
+2. **App flows (A*)**: `tools/run-app.ps1`, then `node tools/ui-snapshot.mjs capture after --item <#> --replay before` (default routes
+   cover A1–A5). If a `before` capture from the base exists, `compare before after --item <#>`; otherwise review each route's PNG, `.nav.json`
    and `.behaviour.json` (failed calls/JS errors other than the known "not logged in" ones = fail).
 3. **Real-data flows (R*)**: only when the change touches account/social/profile — ask before `-RealData`.
 4. **In-game flows (G*)**: `verify-in-game` skill. Warn the user before input. Per flow: screenshot + `game.ps1 log` +

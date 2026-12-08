@@ -71,3 +71,6 @@ session*.json
 
 # tools/run-app.ps1 working folder (isolated app data, logs, screenshots)
 /.run-app/
+
+# backlog item evidence (screenshots, snapshots, logs): local only
+/.backlog/items/*/evidence/

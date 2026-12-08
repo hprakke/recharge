@@ -21,7 +21,8 @@ Windows only. Needs the game (`IGTAP_DIR`), Steam running, and the loader instal
    `powershell -ExecutionPolicy Bypass -File tools/game.ps1 wait`.
    - Map playtest: `window.recharge.call('game.testMap', {folder: '<map folder>'})` instead.
 3. **Look:** wait ~10 s after `wait` (the first window is a black 320×240 splash), then
-   `tools/game.ps1 shot .run-app/game-<step>.png` and Read the PNG (expect 1920×1080; main menu shows **Mods >**).
+   `tools/game.ps1 shot .backlog/items/<#>-<slug>/evidence/game-<step>.png`
+   (ad-hoc: `.run-app/`) and Read the PNG (expect 1920×1080; main menu shows **Mods >**).
    Loader/mod output: `tools/game.ps1 log 60 Recharge` (prefixes `[Recharge]`, `[RechargeMaps]`, `[Recharge:<modId>]`;
    healthy start logs `Loaded built-in 'Navigator' / 'Skinmod' / 'DOTnet'`); errors: `tools/game.ps1 log 80 Exception`
    (the vanilla game throws a harmless `Keybinds.txt` FileNotFoundException on first run). App↔game link:

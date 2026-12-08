@@ -31,7 +31,7 @@ From the repo root (Git Bash on Windows):
 | Installable folder | `bash tools/build-next-dir.sh --platform windows-x64 --publish next/publish/windows-x64 --out dist/windows-x64` |
 | Loader DLLs | `bash tools/stage-loader.sh` (needs the game) |
 | Unit tests (next/) | `dotnet test tests/dotnet/Recharge.Tests` · `node next/tools/build-ui.mjs && node --test tests/ui/` |
-| UI before/after diff | `node tools/ui-snapshot.mjs capture before` … `capture after` · `compare before after` (app running via `run-app.ps1`) |
+| UI before/after diff | `node tools/ui-snapshot.mjs capture before --item <#>` … `capture after --item <#> --replay before` · `compare before after --item <#>` (app running via `run-app.ps1`) |
 | Legacy JS tests | `node app/tests/<name>.test.mjs` |
 | Launcher | `cargo build --release --manifest-path launcher/Cargo.toml` |
 
