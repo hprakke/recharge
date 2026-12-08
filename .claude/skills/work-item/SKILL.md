@@ -60,6 +60,6 @@ Relevant flows always; the full checklist before a PR.
 
 ## 10. Commit, push, PR — ask every time
 - **Ask before committing** (show the file list + message). Commit message ends with the attribution lines.
-- **Ask before pushing** — pushing a branch is fine to propose; never push `dev`/`master`.
-- **Ask before opening the PR** into `dev` (`gh pr create --base dev`, body from step 9).
+- **Ask before pushing** — push the branch to **`fork`** (`git push -u fork <branch>`; the user has no write access to `origin` = SumDumIdiut/recharge). Never push `dev`/`master`.
+- **Ask before opening the PR** into `SumDumIdiut/recharge:dev`: `gh pr create --repo SumDumIdiut/recharge --base dev --head hprakke:<branch> --draft --body-file .run-app/pr-<#>.md`, or give the user `https://github.com/SumDumIdiut/recharge/compare/dev...hprakke:recharge:<branch>` when `gh` is unavailable.
 - Approval for one of these never carries over to the next.

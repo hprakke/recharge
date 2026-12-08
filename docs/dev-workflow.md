@@ -7,7 +7,7 @@ until the team agrees.**
 
 | Topic | Today |
 |---|---|
-| Branches | `dev` = beta channel, `master` = stable. The team commits beta work straight to `dev`; **we** branch off `dev` and PR into it (the team flow is not being changed). |
+| Branches | `dev` = beta channel, `master` = stable. The team commits beta work straight to `dev`; **we** branch off `dev` and PR into it (the team flow is not being changed). Outside contributors (no write access) push to their fork and PR from there; remotes: `origin` = SumDumIdiut/recharge (pull), `fork` = own fork (push). |
 | `next/` vs `recharge-next` | Unclear: changes bleed both ways. Fixes should go where they belong. A refactor to resolve it is acceptable. |
 | Loader DLLs | No documented build process. The main dev points to the released app version (0.1.12, build 100) — that identifies the release, not how the DLLs were built. The committed DLLs all report 1.0.0.0; only `Recharge.Module.Skins.dll` carries its source commit (7f38ce3), none record the game build. `tools/stage-loader.sh` is our process. |
 | Dead code | Log it (`docs/architecture.md`); remove only as part of a backlog item that needs it. |
