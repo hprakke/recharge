@@ -15,8 +15,9 @@ Follow every step in order. Tell the user which step you're on; show progress, n
   - Both: acceptance criteria — these become the test cases.
 - Skip questions the code, backlog or `docs/` already answer.
 - Create the item folder `.backlog/items/<#>-<slug>/` (or resume it): `README.md` from `.backlog/items/_template.md`
-  with the questions and answers and the acceptance criteria. Mark the item `[~]` in `.backlog/backlog.md` with a link
-  to the folder. Keep `README.md` current through every later step — it is the item's record. All evidence for the
+  with the questions and answers and the acceptance criteria. The folder existing is what marks the item in progress:
+  **don't edit `.backlog/backlog.md` on a fix branch** (neighbouring items sit on adjacent lines, so parallel branches
+  would conflict). Keep `README.md` current through every later step — it is the item's record. All evidence for the
   item (snapshots, screenshots, logs, test output) goes in its `evidence/` subfolder (gitignored), not `.run-app/`.
 
 ## 2. Branch
@@ -58,7 +59,8 @@ Relevant flows always; the full checklist before a PR.
 - Draft the PR body from `.github/pull_request_template.md`, filled from the item file. Save it as `.backlog/items/<#>-<slug>/pr.md`
   and show it.
 - Update anything the change made stale: `.claude/skills`, `.claude/rules`, `.claude/CLAUDE.md`, `docs/` (architecture
-  verdicts, smoke flows). Mark the item `[x]` in `.backlog/backlog.md` when the PR merges (`[~]` until then).
+  verdicts, smoke flows). Don't touch `.backlog/backlog.md` here; after the PR merges,
+  mark the item `[x]` in a separate small commit.
 
 ## 10. Commit, push, PR — ask every time
 - **Ask before committing** (show the file list + message). Commit message ends with the attribution lines.

@@ -1,6 +1,6 @@
 # Backlog
 
-Numbers are stable IDs: refer to items by number in branches, commits and PRs. `[ ]` open · `[~]` in progress (link to `items/<#>-<slug>/`) · `[x]` shipped. See `README.md`.
+Numbers are stable IDs: refer to items by number in branches, commits and PRs. `[ ]` open · `[x]` shipped (set after the PR merges). In progress = an `items/<#>-<slug>/` folder exists on a branch; fix branches don't edit this file. See `README.md`.
 
 **Where things live:** Amplifier = `next/src/Recharge.App/ui-src/amp/` (new editor, actively developed; `app/src/maps` + `ui-src/amp-legacy` are the old editor). Social (DMs, servers, voice) = `next/src/Recharge.Server`. Update hub, library, accounts, uploads = separate `recharge-hub` repo (not here) — items 26/27 likely live there.
 

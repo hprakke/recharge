@@ -33,4 +33,4 @@ reach, and what happens.
    it) or it's a regression — fix it. Read the diff images. `--no-mask` when the item is about images or media.
 7. Run `docs/smoke-test.md` flows relevant to the area (all of them before a PR). In-game fixes: add a smoke flow.
 8. Fill `.github/pull_request_template.md`: change notes, the test table with results, regression proof (fail → pass),
-   snapshot summary, smoke results. Record all results in the item record; mark `[x]` in `.backlog/backlog.md` when the PR merges.
+   snapshot summary, smoke results. Record all results in the item record; mark `[x]` in `.backlog/backlog.md` in a separate commit after the PR merges (never on the fix branch).

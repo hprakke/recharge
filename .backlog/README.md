@@ -10,4 +10,6 @@ Dev working state, not documentation.
   - `evidence/` — gitignored, local only: `snapshots/` (`ui-snapshot --item <#>`), screenshots, game logs, test
     output (`regression-before.txt` / `regression-after.txt`). Attach what the PR needs by hand.
 
-Status lives in `backlog.md` (`[ ]` open, `[~]` in progress with a link to the item folder, `[x]` shipped).
+Status: an item is **in progress** when its folder `items/<#>-<slug>/` exists (on its branch). `backlog.md` only marks
+`[ ]` open and `[x]` shipped, set in a separate commit after the PR merges. Fix branches never edit `backlog.md`:
+neighbouring items sit on adjacent lines, so parallel branches would conflict.
