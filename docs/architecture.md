@@ -100,8 +100,8 @@ commits, `HostPanelController.cs` 26) — now `Module.Net/Dotnet`. Multiplayer h
 - **`loader/`** — the earlier loader; only its `docs/` describe the current mod API.
 
 ### Risks
-- **No automated tests for `next/`** — verification is build + manual run. The `run-app` (devtools.js/CDP) and
-  `verify-in-game` (game-input.ps1) skills are the substitute.
+- **Thin automated test coverage for `next/`** — started 2026-12-08 in root `tests/` (xUnit + node:test); grows per backlog item.
+  UI regressions: `tools/ui-snapshot.mjs` before/after; in-game: `verify-in-game` + `docs/smoke-test.md`.
 - **Committed loader DLLs** — see `.claude/rules/loader-dlls.md`.
 - **Two sources of truth** — `next/` here vs `recharge-next`; agree a workflow with the main dev.
 

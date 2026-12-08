@@ -32,6 +32,12 @@
       "PowerShell(powershell -ExecutionPolicy Bypass -File tools/game.ps1 log:*)",
       "PowerShell(powershell -ExecutionPolicy Bypass -File tools/game.ps1 key:*)",
       "PowerShell(powershell -ExecutionPolicy Bypass -File tools/game.ps1 click:*)",
+      "Bash(dotnet test:*)",
+      "PowerShell(dotnet test:*)",
+      "Bash(node --test:*)",
+      "PowerShell(node --test:*)",
+      "Bash(node tools/ui-snapshot.mjs:*)",
+      "PowerShell(node tools/ui-snapshot.mjs:*)",
       "LSP"
     ],
     "ask": [
@@ -39,6 +45,19 @@
       "PowerShell(git push:*)",
       "Bash(gh pr:*)",
       "PowerShell(gh pr:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-git.mjs\""
+          }
+        ]
+      }
     ]
   }
 }

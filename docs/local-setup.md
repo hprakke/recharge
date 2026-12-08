@@ -30,7 +30,9 @@ From the repo root (Git Bash on Windows):
 | App | `dotnet publish next/src/Recharge.App -c Release -r win-x64 --self-contained -o next/publish/windows-x64` (Linux: `-r linux-x64 -o next/publish/linux-x64`) |
 | Installable folder | `bash tools/build-next-dir.sh --platform windows-x64 --publish next/publish/windows-x64 --out dist/windows-x64` |
 | Loader DLLs | `bash tools/stage-loader.sh` (needs the game) |
-| JS tests | `node app/tests/<name>.test.mjs` |
+| Unit tests (next/) | `dotnet test tests/dotnet/Recharge.Tests` · `node next/tools/build-ui.mjs && node --test tests/ui/` |
+| UI before/after diff | `node tools/ui-snapshot.mjs capture before` … `capture after` · `compare before after` (app running via `run-app.ps1`) |
+| Legacy JS tests | `node app/tests/<name>.test.mjs` |
 | Launcher | `cargo build --release --manifest-path launcher/Cargo.toml` |
 
 Either OS can build both platforms. To run the Linux build from Windows, use WSL.

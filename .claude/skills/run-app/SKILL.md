@@ -16,7 +16,7 @@ Windows: steps below (WebView2 + `tools/run-app.ps1`). Linux: see the Linux sect
    - `node tools/devtools.js eval "<js>"` — read DOM/state; navigate with `location.hash='#/library'`. Routes: see `ui-src/router.ts`. Wrap waits in a Promise: `new Promise(r=>setTimeout(()=>r(...),1500))`.
    - `node tools/devtools.js click "<css selector>"` — prints `OK` / `NOT_FOUND`.
    - `node tools/devtools.js screenshot .run-app/<name>.png`, then Read the PNG to see it.
-3. **Verify a fix:** screenshot before the change, rebuild + relaunch, screenshot after, compare. Show the user both.
+3. **Verify a fix:** `node tools/ui-snapshot.mjs capture before` (before editing code), rebuild + relaunch, `capture after`, `compare before after` — visual + navigation + behaviour per route (see `test-cases` skill). Show the user the table and diff images.
 4. **Stop:** `powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 -Stop` when done (also done automatically on relaunch).
 
 Show the user progress step by step (launch → navigate → screenshot), not one silent batch.

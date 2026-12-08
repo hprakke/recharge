@@ -34,7 +34,7 @@ The loader/module projects reference Unity and the game's DLLs from a local IGTA
 
 ## Build / test commands
 
-Local dev on Windows (Linux supported for builds + `tools/run-app.sh`; setup: `docs/local-setup.md`); shell scripts run in Git Bash. Skills: `build-app`, `run-app` (launch + screenshots), `verify-in-game` (game screenshots/input/log), `stage-loader`, `run-tests`; path-scoped rules in `.claude/rules/`; shared permissions in `.claude/settings.json`. The game folder comes from the `IGTAP_DIR` env var. Backlog: `docs/backlog.md`. Architecture map + refactor verdicts: `docs/architecture.md`.
+Local dev on Windows (Linux supported for builds + `tools/run-app.sh`; setup: `docs/local-setup.md`); shell scripts run in Git Bash. Skills: `test-cases` (start of every backlog item), `run-tests`, `smoke-test` (before every PR), `build-app`, `run-app` (launch + screenshots), `verify-in-game` (game screenshots/input/log), `stage-loader`; path-scoped rules in `.claude/rules/`; shared permissions in `.claude/settings.json`. The game folder comes from the `IGTAP_DIR` env var. Backlog: `.backlog/` (list + one file per item in progress). Architecture map + refactor verdicts: `docs/architecture.md`.
 
 **Keep these current:** when a change affects tooling, commands, paths or workflow, update the matching `.claude/skills`, `.claude/rules`, this file and `docs/` in the same commit.
 
@@ -53,6 +53,24 @@ cargo build --release --manifest-path launcher/Cargo.toml
 
 `next/Directory.Build.props` sets `TreatWarningsAsErrors` and nullable enabled — warnings fail the build.
 
-Tests: there are no .NET test projects. `app/tests/*.test.mjs` are standalone Node scripts (no framework/package install; they load source via `vm` with mocked `invoke`) — run one with `node app/tests/<name>.test.mjs` (paths resolve via `import.meta.url`, so any cwd works). They cover the legacy `app/src` UI and Amplifier editor, not `next/`. `launcher/tests/integration.sh` is the launcher integration test. CI's exact build commands are in `.github/workflows/update-hub.yml`.
+## Working on a bug or feature
+
+**Always start with the `work-item` skill** for any fix, feature or backlog item, even when the request is casual.
+It asks the clarifying questions, branches off `dev`, writes tests first, implements, verifies (tests + UI snapshot +
+in-game), runs a local code review and the smoke test, drafts change notes, and asks before every commit, push and PR.
+Hard guards in `.claude/hooks/guard-git.mjs` (PreToolUse): no commits on `dev`/`master`, no pushing them, no loader
+source without re-staged DLLs (escape: `[loader-source-only]` in the message, only with the user's OK).
+
+## Testing (every backlog item)
+
+Every fix/feature follows the `test-cases` skill: test table first, a regression test that **fails before and passes
+after**, `tools/ui-snapshot.mjs` before/after diff (visual + navigation + behaviour, judged together — it's a game), and the
+`smoke-test` checklist (`docs/smoke-test.md`) before a PR. PRs use `.github/pull_request_template.md`.
+
+- `next/` tests live in root `tests/` (never inside `next/`): `dotnet test tests/dotnet/Recharge.Tests` (xUnit, game-independent projects only) and `node next/tools/build-ui.mjs && node --test tests/ui/` (imports the built `ui/`).
+- Legacy `app/tests/*.test.mjs`: standalone Node scripts for the old `app/src` UI and old Amplifier (`node app/tests/<name>.test.mjs`).
+- Launcher: `cargo test --manifest-path launcher/Cargo.toml`, `launcher/tests/integration.sh`.
+- Unity/in-game behaviour can't be unit-tested: scripted `verify-in-game` steps with screenshot + log evidence; each in-game fix adds a smoke flow.
+- CI only builds/publishes (`.github/workflows/update-hub.yml`); it runs no tests (proposal in `docs/dev-workflow.md`).
 
 In-game checks (Windows): `tools/game.ps1` (wait/shot/key/click/log, wraps `tools/game-input.ps1`; output in `.run-app/`, gitignored) — see the `verify-in-game` skill.

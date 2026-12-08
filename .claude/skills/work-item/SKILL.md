@@ -1,0 +1,65 @@
+---
+name: work-item
+description: Entry point for ANY bug fix, feature or backlog item ("fix #9", "work on the playlist bug", "add spike recolouring", "something is broken in..."). Runs the full flow - clarifying questions, branch, understanding, tests first, implementation, verification, local code review, smoke test, change notes - and asks before every commit, push and PR.
+---
+
+# Work on a bug or feature
+
+Follow every step in order. Tell the user which step you're on; show progress, not one silent batch. Keep replies short.
+
+## 1. Pin down the item — ask, don't assume
+- Match it to `.backlog/backlog.md` (by number or description). Not there → propose adding it (next free number, right section).
+- Ask what you can't find out yourself (one short batch, use AskUserQuestion):
+  - Bug: exact repro steps, expected vs actual, where (app page / in game / Amplifier), logged in or not, since when.
+  - Feature: what done looks like, scope limits, which screens/flows, anything it must not change.
+  - Both: acceptance criteria — these become the test cases.
+- Skip questions the code, backlog or `docs/` already answer.
+- Create the item file `.backlog/items/<#>-<slug>.md` from `.backlog/items/_template.md` (or resume it if it exists):
+  record the questions and answers and the acceptance criteria. Mark the item `[~]` in `.backlog/backlog.md` with a
+  link to the file. Keep this file current through every later step — it is the item's record.
+
+## 2. Branch
+- Never work on `dev`/`master` (team rule for us: branch off `dev`, PR into `dev`). If on one, propose
+  `fix/<#>-<slug>` or `feat/<#>-<slug>` off up-to-date `dev` and ask before creating it. Uncommitted changes → ask first.
+
+## 3. Understand before changing
+- `docs/architecture.md` for the area; LSP (definitions/references) to trace the code path; `.claude/rules/` that apply.
+- Large or cross-project items (Amplifier features, DOTnet, settings merge): use the `feature-dev:code-explorer` agent
+  to map the flow and `feature-dev:code-architect` for a design; agree the plan with the user (plan mode) before coding.
+- Locate where the fix belongs (`next/` vs elsewhere; flag `next/`↔`recharge-next` doubt). Note dead code touched
+  (log it; remove only if the fix needs it).
+
+## 4. Tests first — `test-cases` skill
+Test table shown to the user, regression test written and **failing**, `ui-snapshot capture before` for app changes,
+failing in-game evidence for game bugs.
+
+## 5. Implement
+- Smallest change that satisfies the acceptance criteria; match surrounding style. `next/` warnings are errors.
+- Loader/ModApi/Module source changed → `stage-loader` skill (DLLs in the same commit); repair the loader in the game
+  only after asking.
+
+## 6. Verify — visuals, navigation and behaviour together
+- `run-tests` (regression test now passes, all suites green).
+- App: `run-app` + `ui-snapshot capture after` → `compare before after`; every change intended or fixed.
+- Game: `verify-in-game` (warn before input). Add a smoke flow for in-game fixes.
+
+## 7. Local code review
+- Run the `code-review` skill on the diff (effort `medium`; `high` for loader/networking/save data), then fix what is
+  real. Report what was found and fixed. Optionally `simplify` for cleanups.
+
+## 8. Smoke test — `smoke-test` skill
+Relevant flows always; the full checklist before a PR.
+
+## 9. Change notes and docs
+- Complete the item file: change notes, test table with results, regression proof (fail → pass), snapshot/in-game
+  evidence, review findings, smoke results.
+- Draft the PR body from `.github/pull_request_template.md`, filled from the item file. Save it as `.run-app/pr-<#>.md`
+  and show it.
+- Update anything the change made stale: `.claude/skills`, `.claude/rules`, `.claude/CLAUDE.md`, `docs/` (architecture
+  verdicts, smoke flows). Mark the item `[x]` in `.backlog/backlog.md` when the PR merges (`[~]` until then).
+
+## 10. Commit, push, PR — ask every time
+- **Ask before committing** (show the file list + message). Commit message ends with the attribution lines.
+- **Ask before pushing** — pushing a branch is fine to propose; never push `dev`/`master`.
+- **Ask before opening the PR** into `dev` (`gh pr create --base dev`, body from step 9).
+- Approval for one of these never carries over to the next.

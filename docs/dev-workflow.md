@@ -13,6 +13,7 @@ until the team agrees.**
 | Dead code | Log it (`docs/architecture.md`); remove only as part of a backlog item that needs it. |
 | Hub (`recharge-hub`) | Separate repo, access pending. No staging hub: hub-dependent work is tested against a local fake. |
 | IGTAP updates | A Steam update to the game breaks the loader. No process yet. |
+| Linux tooling | `tools/run-app.sh` is **untested** — Linux dev to run `bash tools/run-app.sh shot .run-app/test.png --route '#/settings'` and report. In-game tools (`tools/game.ps1`) are Windows-only. |
 
 ## Suggestions
 
@@ -20,7 +21,7 @@ until the team agrees.**
 1. Short-lived branches off `dev`: `fix/<backlog#>-<slug>`, `feat/<backlog#>-<slug>`.
 2. PR into `dev`; merging publishes beta, so the PR is the release gate (build passes, verified in app/game).
 3. `dev` → `master` by PR when beta has been stable for a while; bump `app/src/beta.json` in its own commit.
-4. Reference backlog numbers (`docs/backlog.md`) in branch names and commits.
+4. Reference backlog numbers (`.backlog/backlog.md`) in branch names and commits.
 
 ### One source of truth for the app
 Pick one of:
@@ -39,6 +40,10 @@ DLLs detectable.
 ### Game updates
 When IGTAP updates on Steam: rebuild the loader against the new game (`stage-loader`), check the patch anchor still
 applies (`Recharge.Patcher`), smoke-test with `verify-in-game`, then ship. Track the game build id the loader was built for.
+
+### Tests in CI
+CI runs no tests today. A separate `pull_request` workflow running `dotnet test tests/dotnet/Recharge.Tests` and
+`node --test tests/ui/` would publish nothing (no channel push) and catch regressions before merge. Team decision.
 
 ### Hub testing without a staging hub
 `next/src/Recharge.Server/FakeHub.cs` exists — a local fake hub for the social server. For app-side hub work, point the

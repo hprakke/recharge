@@ -1,14 +1,20 @@
 ---
 name: run-tests
-description: Run the repo's automated tests (app/tests/*.test.mjs, launcher tests). Use after changing app/src (incl. the Amplifier editor in app/src/maps) or launcher/.
+description: Run the repo's automated tests - next/ unit tests (tests/dotnet xUnit, tests/ui node:test), legacy app/tests, launcher. Use after any code change and before every PR.
 ---
 
 # Run tests
 
-Setup: `docs/local-setup.md`.
+Setup: `docs/local-setup.md`. Tests for `next/` live in root `tests/` (never inside `next/`, which is a synced mirror).
 
-- **JS (`app/src/**`)**: each `app/tests/*.test.mjs` is a standalone Node script, no install needed. Run the relevant ones: `node app/tests/<name>.test.mjs`. All of them: `for t in app/tests/*.test.mjs; do node "$t" || echo "FAIL $t"; done`.
+- **`next/` C#** (Core, MapDoc, Link, Net, Relay, Server, App logic — not loader/module projects, they need the game):
+  `dotnet test tests/dotnet/Recharge.Tests` · one test: `--filter "FullyQualifiedName~DocPathTests"`.
+  New tests: `tests/dotnet/Recharge.Tests/<Project>/<Thing>Tests.cs`; add a `ProjectReference` for a new project.
+- **`next/` UI (TS)**: `node next/tools/build-ui.mjs && node --test tests/ui/` · one file: `node --test tests/ui/router.test.mjs`.
+  Tests import the built `ui/*.js` via `tests/ui/_ui.mjs` (`await ui('lib/version.js')`). Only DOM-free modules unit-test
+  this way; DOM/bridge behaviour is covered by `tools/ui-snapshot.mjs` and `run-app`.
+- **Legacy `app/src/**`** (old app + old Amplifier): `for t in app/tests/*.test.mjs; do node "$t" || echo "FAIL $t"; done`.
 - **Launcher**: `cargo test --manifest-path launcher/Cargo.toml`; integration: `bash launcher/tests/integration.sh`.
-- **`next/` (.NET app)**: no test projects exist. Verify by building (`build-app` skill) and running it.
+- **In-game / visual**: not automated — `smoke-test` and `verify-in-game` skills.
 
 Report failures with their output; don't summarise them away.
