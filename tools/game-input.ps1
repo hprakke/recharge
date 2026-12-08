@@ -38,7 +38,8 @@ public static class GameWin32 {
     public const uint SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1;
 
     public static IntPtr FindGameWindow() {
-        return FindWindow(null, "IGTAPsnfDemo");
+        IntPtr h = FindWindow(null, "IGTAPfullGame");      // full game (Steam)
+        return h != IntPtr.Zero ? h : FindWindow(null, "IGTAPsnfDemo");  // demo build
     }
 
     public static Bitmap Capture(IntPtr hWnd) {

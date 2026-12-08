@@ -58,20 +58,30 @@ if (-not $RealData) {
   Remove-Item Env:RECHARGE_NEXT_DATA -ErrorAction SilentlyContinue
 }
 $log = Join-Path $work 'app.log'
-$proc = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput $log -RedirectStandardError (Join-Path $work 'app.err.log')
+$errLog = Join-Path $work 'app.err.log'
+# Start through a hidden cmd (ShellExecute) so the app inherits none of our handles: with Start-Process -Redirect*, the
+# app holds the caller's output pipe open and this script's caller never sees it finish.
+$shell = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"`"$exe`" > `"$log`" 2> `"$errLog`"`"" -WindowStyle Hidden -PassThru
+$proc = $null
+for ($i = 0; $i -lt 40 -and -not $proc; $i++) {
+  Start-Sleep -Milliseconds 250
+  $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($shell.Id) AND Name = 'Recharge.App.exe'" -ErrorAction SilentlyContinue
+  if ($child) { $proc = Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue }
+}
+if (-not $proc) { throw "app did not start; see $errLog" }
 $proc.Id | Set-Content $pidFile
 
 $deadline = (Get-Date).AddSeconds($TimeoutSec)
 $ready = $false
 while ((Get-Date) -lt $deadline) {
-  if ($proc.HasExited) { throw "app exited early (code $($proc.ExitCode)); see $log" }
+  if ($proc.HasExited) { throw "app exited early; see $errLog" }
   try {
-    $targets = Invoke-RestMethod "http://localhost:$Port/json" -TimeoutSec 2
-    if ($targets | Where-Object { $_.type -eq 'page' -and $_.url -notlike 'about:*' }) { $ready = $true; break }
+    $targets = (Invoke-WebRequest "http://127.0.0.1:$Port/json" -UseBasicParsing -TimeoutSec 2).Content | ConvertFrom-Json
+    if (@($targets) | Where-Object { $_.type -eq 'page' -and $_.url -notlike 'about:*' }) { $ready = $true; break }
   } catch { }
   Start-Sleep -Milliseconds 500
 }
-if (-not $ready) { throw "devtools port $Port not ready after $TimeoutSec s; see $log" }
+if (-not $ready) { throw "devtools port $Port not ready after $TimeoutSec s; see $errLog" }
 
 if ($Route) {
   node (Join-Path $root 'tools/devtools.js') eval "location.hash = '$Route'; location.hash" | Out-Null

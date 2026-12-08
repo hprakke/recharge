@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git rev-list:*)",
+      "Bash(git check-ignore:*)",
+      "Bash(node next/tools/build-ui.mjs:*)",
+      "Bash(node app/tests/:*)",
+      "Bash(node tools/devtools.js:*)",
+      "Bash(dotnet build:*)",
+      "Bash(dotnet restore:*)",
+      "Bash(dotnet publish:*)",
+      "Bash(cargo build:*)",
+      "Bash(cargo test:*)",
+      "Bash(bash tools/stage-loader.sh:*)",
+      "Bash(bash tools/build-next-dir.sh:*)",
+      "Bash(bash tools/run-app.sh:*)",
+      "PowerShell(node next/tools/build-ui.mjs:*)",
+      "PowerShell(node tools/devtools.js:*)",
+      "PowerShell(node app/tests/:*)",
+      "PowerShell(dotnet build:*)",
+      "PowerShell(dotnet restore:*)",
+      "PowerShell(powershell -ExecutionPolicy Bypass -File tools/run-app.ps1:*)",
+      "PowerShell(powershell -ExecutionPolicy Bypass -File tools/game.ps1 wait:*)",
+      "PowerShell(powershell -ExecutionPolicy Bypass -File tools/game.ps1 shot:*)",
+      "PowerShell(powershell -ExecutionPolicy Bypass -File tools/game.ps1 log:*)",
+      "PowerShell(powershell -ExecutionPolicy Bypass -File tools/game.ps1 key:*)",
+      "PowerShell(powershell -ExecutionPolicy Bypass -File tools/game.ps1 click:*)",
+      "LSP"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "PowerShell(git push:*)",
+      "Bash(gh pr:*)",
+      "PowerShell(gh pr:*)"
+    ]
+  }
+}

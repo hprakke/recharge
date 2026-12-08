@@ -35,6 +35,18 @@ From the repo root (Git Bash on Windows):
 
 Either OS can build both platforms. To run the Linux build from Windows, use WSL.
 
+## Run and inspect the app
+
+| OS | Command | What you get |
+|---|---|---|
+| Windows | `powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 [-Route '#/settings']`, then `node tools/devtools.js eval|click|screenshot` | live app with remote debugging (port 9222) |
+| Linux | `bash tools/run-app.sh shot out.png --route '#/settings' [--js '...']` | one-shot snapshot (+ `document.title` from the JS) |
+| Linux | `bash tools/run-app.sh open` | app with the WebKit inspector |
+
+Linux runtime needs: `sudo apt install libwebkit2gtk-4.1-0 dotnet-runtime-10.0` (or the full SDK). In WSL, WSLg provides the display.
+
+In-game checks (`tools/game.ps1`, `tools/game-input.ps1`) are Windows-only for now.
+
 ## Why the game is needed (sometimes)
 
 `Recharge.Loader*`, `Recharge.ModApi` and `Recharge.Module.*` run inside IGTAP and compile against its DLLs, which are not

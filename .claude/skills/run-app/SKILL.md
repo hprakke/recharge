@@ -1,11 +1,11 @@
 ---
 name: run-app
-description: Build and launch the Recharge app (next/) on Windows, then inspect, click and screenshot it via WebView2 devtools. Use to reproduce or verify any UI/app bug or change - "it builds" is not verification.
+description: Build and launch the Recharge app (next/) on Windows (live devtools) or Linux (snapshot mode), then inspect, click and screenshot it. Use to reproduce or verify any UI/app bug or change - "it builds" is not verification.
 ---
 
 # Run and inspect the app
 
-Windows only (WebView2). All output lands in `.run-app/` (gitignored).
+Windows: steps below (WebView2 + `tools/run-app.ps1`). Linux: see the Linux section. All output lands in `.run-app/` (gitignored).
 
 1. **Launch:** `powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 [-Route '#/settings'] [-RealData] [-NoBuild]`
    - Builds the UI + app (Debug, win-x64), starts it with devtools on port 9222, waits until the page loads.
@@ -20,3 +20,11 @@ Windows only (WebView2). All output lands in `.run-app/` (gitignored).
 4. **Stop:** `powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 -Stop` when done (also done automatically on relaunch).
 
 Show the user progress step by step (launch → navigate → screenshot), not one silent batch.
+
+## Linux
+
+No live devtools session (WebKitGTK has no debug port). Use the app's snapshot mode via `tools/run-app.sh`:
+- `bash tools/run-app.sh shot .run-app/<name>.png --route '#/settings' [--js "document.title = String(document.querySelectorAll('.card').length)"]`
+  — loads the route, runs the JS, prints `document.title` (put DOM checks there), saves the PNG, exits. Read the PNG.
+- `bash tools/run-app.sh open --route '#/x'` — opens normally with the WebKit inspector (manual).
+- Same `--real-data` / `--no-build` flags. Needs `libwebkit2gtk-4.1` + .NET 10 (see `docs/local-setup.md`).

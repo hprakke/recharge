@@ -1,0 +1,33 @@
+---
+name: verify-in-game
+description: Launch IGTAP through the Recharge app with the loader, then screenshot, send input and read Player.log to reproduce or verify in-game bugs (DOTnet, skins, indicators, Amplifier playtest). Use for any change under Recharge.Loader*/ModApi/Module.*.
+---
+
+# Verify in game
+
+Windows only. Needs the game (`IGTAP_DIR`), Steam running, and the loader installed. Uses real input on the game window:
+`key`/`click` are pre-allowed (no prompt), so **before each input sequence tell the user "hands off mouse/keyboard for
+~N s"** — once per sequence, not per keypress.
+
+1. **App + loader:** use the `run-app` skill to launch the app (default isolated data is fine). Check the loader:
+   `node tools/devtools.js eval "window.recharge.call('loader.status')"` → `state`: `installed` / `notinstalled` / other.
+   - **Changing the loader in the user's game (install / repair / uninstall) — ALWAYS ask the user first, every time,**
+     naming the action. It patches `Assembly-CSharp.dll` in their game (original kept as
+     `Assembly-CSharp.dll.recharge-original`). Game must be closed: check `window.recharge.call('game.running')`.
+     Then `window.recharge.call('loader.install' | 'loader.repair' | 'loader.uninstall')` and re-check `loader.status`.
+   - Testing a loader change: run the `stage-loader` skill, relaunch the app (it ships the staged DLLs), then — after
+     asking — **repair** so the game gets the new DLLs.
+2. **Launch the game:** `node tools/devtools.js eval "window.recharge.call('game.launch', {modded: true})"`, then
+   `powershell -ExecutionPolicy Bypass -File tools/game.ps1 wait`.
+   - Map playtest: `window.recharge.call('game.testMap', {folder: '<map folder>'})` instead.
+3. **Look:** wait ~10 s after `wait` (the first window is a black 320×240 splash), then
+   `tools/game.ps1 shot .run-app/game-<step>.png` and Read the PNG (expect 1920×1080; main menu shows **Mods >**).
+   Loader/mod output: `tools/game.ps1 log 60 Recharge` (prefixes `[Recharge]`, `[RechargeMaps]`, `[Recharge:<modId>]`;
+   healthy start logs `Loaded built-in 'Navigator' / 'Skinmod' / 'DOTnet'`); errors: `tools/game.ps1 log 80 Exception`
+   (the vanilla game throws a harmless `Keybinds.txt` FileNotFoundException on first run). App↔game link:
+   `game.state` → `running: true` once linked.
+4. **Act:** `tools/game.ps1 key 0x1B` (Esc = pause menu, where mod menus live), `tools/game.ps1 click <x 0-1> <y 0-1>`.
+   Screenshot after each action to confirm where you are; game state is in `window.recharge.call('game.state')`.
+5. **Close:** `node tools/devtools.js eval "window.recharge.call('game.close')"`, then `tools/run-app.ps1 -Stop`.
+
+Report step by step with screenshots: what you expected, what the game showed, the relevant log lines.

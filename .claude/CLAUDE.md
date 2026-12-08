@@ -34,7 +34,9 @@ The loader/module projects reference Unity and the game's DLLs from a local IGTA
 
 ## Build / test commands
 
-Local Windows dev (setup: `docs/local-setup.md`); shell scripts run in Git Bash. Skills: `build-app`, `run-app` (launch + devtools screenshots), `stage-loader`, `run-tests`; path-scoped rules in `.claude/rules/`. The game folder comes from the `IGTAP_DIR` env var. Backlog: `docs/backlog.md`. Architecture map + refactor verdicts: `docs/architecture.md`.
+Local dev on Windows (Linux supported for builds + `tools/run-app.sh`; setup: `docs/local-setup.md`); shell scripts run in Git Bash. Skills: `build-app`, `run-app` (launch + screenshots), `verify-in-game` (game screenshots/input/log), `stage-loader`, `run-tests`; path-scoped rules in `.claude/rules/`; shared permissions in `.claude/settings.json`. The game folder comes from the `IGTAP_DIR` env var. Backlog: `docs/backlog.md`. Architecture map + refactor verdicts: `docs/architecture.md`.
+
+**Keep these current:** when a change affects tooling, commands, paths or workflow, update the matching `.claude/skills`, `.claude/rules`, this file and `docs/` in the same commit.
 
 ```bash
 # App (next/)
@@ -53,4 +55,4 @@ cargo build --release --manifest-path launcher/Cargo.toml
 
 Tests: there are no .NET test projects. `app/tests/*.test.mjs` are standalone Node scripts (no framework/package install; they load source via `vm` with mocked `invoke`) — run one with `node app/tests/<name>.test.mjs` (paths resolve via `import.meta.url`, so any cwd works). They cover the legacy `app/src` UI and Amplifier editor, not `next/`. `launcher/tests/integration.sh` is the launcher integration test. CI's exact build commands are in `.github/workflows/update-hub.yml`.
 
-`tools/game-input.ps1` drives the running game for ad-hoc verification (screenshots land in `tools/shot-*.png`, gitignored).
+In-game checks (Windows): `tools/game.ps1` (wait/shot/key/click/log, wraps `tools/game-input.ps1`; output in `.run-app/`, gitignored) — see the `verify-in-game` skill.
