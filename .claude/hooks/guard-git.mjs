@@ -34,7 +34,14 @@ if (/\bgit\s+(-\S+\s+)*commit\b/.test(cmd)) {
 }
 
 if (/\bgit\s+(-\S+\s+)*push\b/.test(cmd)) {
-  if (/\b(dev|master)\b/.test(cmd.replace(/origin\/?/g, ' ')) && !/\b(fix|feat)\/\S*/.test(cmd)) block('refusing to push dev/master: push the feature branch and open a PR into dev.');
+  // Only the real `git push ...` segments of a compound command (not text in commit messages or heredocs). For each,
+  // the refspec targets: arguments after the remote, flags skipped, the part after ':' if any.
+  const segments = cmd.split(/\r?\n|&&|\|\||;|\|/).map((s) => s.trim()).filter((s) => /^git\s+(-\S+\s+)*push\b/.test(s));
+  for (const seg of segments) {
+    const args = seg.split(/\s+/).slice(seg.split(/\s+/).indexOf('push') + 1).filter((t) => t && !t.startsWith('-') && !/^\d?>/.test(t));
+    const targets = args.slice(1).map((t) => t.replace(/^\+/, '').split(':').pop().replace(/^refs\/heads\//, ''));
+    if (targets.some((t) => t === 'dev' || t === 'master')) block('refusing to push dev/master: push the feature branch and open a PR into dev.');
+  }
   if (branch === 'dev' || branch === 'master') block(`refusing to push while on '${branch}'.`);
 }
 process.exit(0);

@@ -9,7 +9,7 @@ Numbers are stable IDs: refer to items by number in branches, commits and PRs. `
 Bugs
 - [ ] 3. Fix DOTnet and Skinmod menu
 - [ ] 4. Fix DOTnet co-op
-- [ ] 5. Fix DOTnet skins not loading and rendering unless the skin is downloaded
+- [ ] 5. Fix DOTnet skins not loading and rendering unless the skin is downloaded — context: a23f0ad (Juke) fixed sheet detection for guide-less 9×6 sheets in the same SkinController load path; not this bug
 - [ ] 6. Fix DOTnet loading wrong ability indicators
 - [ ] 7. Fix profile pictures not showing in DOTnet (next to player name)
 
