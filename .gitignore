@@ -68,3 +68,6 @@ session*.json
 
 # Local TypeScript for the TS language server (npm i --no-save typescript@^6; see docs/local-setup.md)
 /node_modules/
+
+# tools/run-app.ps1 working folder (isolated app data, logs, screenshots)
+/.run-app/

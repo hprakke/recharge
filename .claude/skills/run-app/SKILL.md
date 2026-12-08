@@ -1,0 +1,22 @@
+---
+name: run-app
+description: Build and launch the Recharge app (next/) on Windows, then inspect, click and screenshot it via WebView2 devtools. Use to reproduce or verify any UI/app bug or change - "it builds" is not verification.
+---
+
+# Run and inspect the app
+
+Windows only (WebView2). All output lands in `.run-app/` (gitignored).
+
+1. **Launch:** `powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 [-Route '#/settings'] [-RealData] [-NoBuild]`
+   - Builds the UI + app (Debug, win-x64), starts it with devtools on port 9222, waits until the page loads.
+   - Default data is isolated (`.run-app/data`): logged out, empty library. Use `-RealData` only when the bug needs the
+     user's account/library (profile pictures, uploads, updates) — it touches their real settings, so say so first.
+   - Fails with "app exited early" / "port not ready" → read `.run-app/app.err.log`.
+2. **Inspect** (each call is independent):
+   - `node tools/devtools.js eval "<js>"` — read DOM/state; navigate with `location.hash='#/library'`. Routes: see `ui-src/router.ts`. Wrap waits in a Promise: `new Promise(r=>setTimeout(()=>r(...),1500))`.
+   - `node tools/devtools.js click "<css selector>"` — prints `OK` / `NOT_FOUND`.
+   - `node tools/devtools.js screenshot .run-app/<name>.png`, then Read the PNG to see it.
+3. **Verify a fix:** screenshot before the change, rebuild + relaunch, screenshot after, compare. Show the user both.
+4. **Stop:** `powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 -Stop` when done (also done automatically on relaunch).
+
+Show the user progress step by step (launch → navigate → screenshot), not one silent batch.
