@@ -6,9 +6,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Recharge: a community launcher + mod toolkit for the Unity game IGTAP. Start with `docs/repo-structure.md` (the authoritative map) and `CONTRIBUTING.md`.
 
+Team decisions (see `docs/dev-workflow.md`):
+- **Dead code:** log it in `docs/architecture.md`; remove only when a backlog item's fix needs it.
+- **`next/` vs `recharge-next`:** which is canonical is unresolved; put a fix where it belongs and flag uncertainty to the user.
+- **IGTAP updates break the loader:** note it when relevant; don't build process around it unasked.
+- **No staging hub:** never test against the live hub with writes; use a local fake (`Recharge.Server/FakeHub.cs`) or isolated data.
+
 ## Pushing = releasing
 
-CI publishes straight to the community update hub/CDN (not GitHub releases): **`dev` → beta channel, `master` → stable channel**. The branch tip *is* the release, so never push to `dev`/`master` casually — do work on a feature branch. `update-hub.yml` fires on pushes touching `app/**` (except `app/src/maps/**`), `loader/**`, `electron/**`, `next/**`, `content/**`, `launcher/**` and the `tools/` build scripts; `amp-hub.yml` publishes only the Amplifier editor on `app/src/maps/**` changes. Directory paths are referenced by CI and build scripts — treat them as an API and grep `.github/workflows/` before moving anything.
+CI publishes straight to the community update hub/CDN (not GitHub releases): **`dev` → beta channel, `master` → stable channel**. The branch tip *is* the release. Others on the team commit beta work straight to `dev`; **we don't**: work on a branch off `dev` and PR into `dev`. Commit on the branch; never push or open a PR unless the user says so. Don't change other people's flow (proposals: `docs/dev-workflow.md`). `update-hub.yml` fires on pushes touching `app/**` (except `app/src/maps/**`), `loader/**`, `electron/**`, `next/**`, `content/**`, `launcher/**` and the `tools/` build scripts; `amp-hub.yml` publishes only the Amplifier editor on `app/src/maps/**` changes. Directory paths are referenced by CI and build scripts — treat them as an API and grep `.github/workflows/` before moving anything.
 
 ## Components (what's live vs. legacy)
 
