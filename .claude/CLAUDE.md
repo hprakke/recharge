@@ -28,7 +28,7 @@ The loader/module projects reference Unity and the game's DLLs from a local IGTA
 
 ## Build / test commands
 
-Local Windows dev (setup: `docs/local-setup.md`); shell scripts run in Git Bash. Skills: `build-app`, `stage-loader`, `run-tests`; path-scoped rules in `.claude/rules/`. The game folder comes from the `IGTAP_DIR` env var. Backlog: `docs/backlog.md`.
+Local Windows dev (setup: `docs/local-setup.md`); shell scripts run in Git Bash. Skills: `build-app`, `stage-loader`, `run-tests`; path-scoped rules in `.claude/rules/`. The game folder comes from the `IGTAP_DIR` env var. Backlog: `docs/backlog.md`. Architecture map + refactor verdicts: `docs/architecture.md`.
 
 ```bash
 # App (next/)
