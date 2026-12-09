@@ -139,4 +139,4 @@ in `Player.log`/HUD; with the fix it doesn't.
     `SaveableObject` synchronously at scene load, before any `Update`, so Refresh always runs after it.
   - Known edge (not changed): a peer message applied in the exact frame between scene load and Refresh is lost
     locally; the next 3 s `coopSync` restores it.
-- Smoke test: pending.
+- Smoke test: ✅ with #3–#7 + #11 together, 2026-12-09 (G6 not run); table in `../7-dotnet-profile-pictures/README.md`.

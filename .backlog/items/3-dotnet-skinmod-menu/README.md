@@ -92,4 +92,4 @@ Host is not clicked (it would announce a lobby on the live relay).
     shown the panel kept covering it. It now includes inactive buttons, searches again once a cached one is destroyed,
     and filters with `activeInHierarchy`.
   - Not changed (nit): on very narrow windows the 176 px minimum width can still overlap the button.
-- Smoke test: pending.
+- Smoke test: ✅ with #3–#7 + #11 together, 2026-12-09 (G6 not run); table in `../7-dotnet-profile-pictures/README.md`.

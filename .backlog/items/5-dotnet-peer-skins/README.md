@@ -97,4 +97,4 @@ Recommendation: B now, A as a separate feature item.
   - **Fixed:** rescans every 5 s repeated the "no image file" warning and image-load errors; each is now logged once.
   - **Corrected claim:** the app refuses skin installs while IGTAP runs (`LibraryService.Guard`), so the rescan only
     helps skins added by hand mid-session. The real fix for this item is the cause-1 decision.
-- Smoke test: pending.
+- Smoke test: ✅ with #3–#7 + #11 together, 2026-12-09 (G6 not run); table in `../7-dotnet-profile-pictures/README.md`.

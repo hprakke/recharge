@@ -141,4 +141,20 @@ Bugs found with this item:
   `refreshMpIdentity`), name-effect copies used unsanitised text (fixed). Others are in #3/#4/#5.
 - Code review (branch, high, 2026-12-09): one nit. Stripping `?v=` could keep a stale picture in peers' ghost
   cache if the hub reuses the file path on re-upload. Check the hub's avatar naming during the lobby test (7.6).
-- Smoke test: pending.
+- Smoke test (2026-12-09, branch fix/dotnet-3-7 incl. #11; screenshots in `.run-app/smoke/`):
+
+  | # | Flow | Result | Evidence |
+  |---|---|---|---|
+  | auto | UI 30, .NET 11 (and hooks 9 on the merged tree) | ✅ | |
+  | A1–A5 | Home, Library tabs, Community, Notebook, Settings | ✅ 0 problems per route (A3 item panel not in the default routes) | `evidence/snapshots/smoke/` |
+  | G1 | Launch modded | ✅ Navigator / Skinmod / DOTnet loaded, `running: true` | `G1-main-menu.png` |
+  | G2 | Main menu → Mods > | ✅ DOTnet, Skinmod | `G2-mods-list.png` |
+  | G3 | Pause menu | ✅ Mods > row | `G3-pause.png` |
+  | G4 | Skinmod: apply a skin | ✅ red test skin on the player; set back to vanilla | `G4-skin.png` |
+  | G5 | DOTnet host (local relay) | ✅ Host Panel fits, no new exceptions | `G5-host-panel.png` |
+  | G6 | Amplifier test in game | ⏭ not run: no map installed locally (getting one is a hub download); branch doesn't touch Maps | |
+  | G7 | Close from the app | ✅ `game.running: false` | |
+
+  The game ran with the loader from the earlier repair (same source as the committed DLLs; the app shows "ModApi differs"
+  only because the rebuilt ModApi/Skins weren't re-committed). Log errors seen are vanilla (box loading, missing save files,
+  `PlayerAbilityIndicatorController.SetupJumpAnim`).
