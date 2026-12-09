@@ -45,7 +45,9 @@ open an AskUserQuestion dialog while the game is running.
 - Bot: `node tools/shadow-bot.js 127.0.0.1 7777 "Test Lobby" Shadow 1 "" [--skin=<folder>] [--copy-avatar]` hosts
   lobby #1 and copies the first joiner 1 s behind (movement, dash/jump indicators, ready + all abilities for co-op).
   `--skin` wears a skin folder; `--copy-avatar` shows the joiner's profile picture on the bot (the game fetches it
-  from the hub: a live read, ask first). More players: `tools/stress-lobby.js`.
+  from the hub: a live read, ask first). Look flags: `--avatar=/api/avatars/..`, `--gradient=#a,#b`, `--chat=<text>`
+  (said on join), `--frame=<id>[:#c1,#c2]`, `--shape=hex`, `--fx=shimmer+pulse` (frame/shape/fx use the built app UI:
+  run `node next/tools/build-ui.mjs` first). More players: `tools/stress-lobby.js`.
 - Join from the game: `window.recharge.call('game.intent', {kind: 'lobby.join', args: {lobbyId: 1, relay: '127.0.0.1:7777'}})`;
   host instead: `{kind: 'lobby.host', args: {name: 'Test', relay: '127.0.0.1:7777'}}`. Never Host from the in-game
   menu in a test: that announces a lobby on the live relay.

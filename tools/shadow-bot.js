@@ -15,6 +15,11 @@
 //   --avatar=<path>  show this hub picture (/api/avatars/..) on the bot's nameplate
 //   --gradient=#rrggbb,#rrggbb[,..]  gradient name colours (2+ stops)
 //   --chat=<text>    say this in the lobby chat when a player joins
+//   --frame=<id>[:#c1,#c2]  wear this Recharge profile frame (ids from community/format.ts FRAME_PICKER)
+//   --shape=<circle|squircle|hex|diamond>  picture shape
+//   --fx=<shimmer+glow+outline+pixel+rainbow+pulse>  name effects; --fx-color=#rrggbb for outline/glow
+//                    (frame/shape/fx are sent as the "lk" game_msg, converted by the app's own
+//                    account/gameStyle.js: build the UI first, node next/tools/build-ui.mjs)
 //
 // It always reports every ability unlocked (dash, wall jump, double jump,
 // block swap) and ready, so Co-op rounds and the Host Panel see it that way.
@@ -29,6 +34,33 @@ const flag = (name) => (flags.find((f) => f.startsWith(`--${name}=`)) || '').sli
 const AVATAR = flag('avatar');
 const GRADIENT = flag('gradient');
 const CHAT = flag('chat');
+const FRAME = flag('frame');
+const SHAPE = flag('shape') || 'circle';
+const FX = flag('fx');
+const FX_COLOR = flag('fx-color');
+let lookPayload = null; // the "lk" game_msg, built below from the app's own frame conversion
+
+async function buildLook() {
+  if (!FRAME && !FX && SHAPE === 'circle') return;
+  const path = require('path');
+  const { pathToFileURL } = require('url');
+  const ui = (p) => import(pathToFileURL(path.join(__dirname, '../next/src/Recharge.App/ui', p)).href);
+  const { gameRing } = await ui('account/gameStyle.js');
+  const { ringFor } = await ui('community/format.js');
+  const [frameId, colors = ''] = FRAME.split(':');
+  const ring = frameId ? gameRing(ringFor(frameId, colors ? colors.split(',') : [])) : null;
+  if (frameId && !ring) console.log(`unknown frame ${frameId}: no ring`);
+  const p = { k: 'lk', s: SHAPE };
+  if (ring) {
+    p.r = ring.colors.map((c) => c.slice(1)).join('');
+    p.f = (ring.square ? 1 : 0) | (ring.spin ? 2 : 0) | (ring.gap ? 4 : 0);
+    p.w = ring.weight;
+  }
+  if (FX) p.x = FX.split('+').join(',');
+  if (FX_COLOR) p.c = FX_COLOR;
+  lookPayload = p;
+  console.log('look:', JSON.stringify({ ...p, r: p.r ? p.r.length / 8 + ' colours' : undefined }));
+}
 const DELAY_MS = parseFloat(DELAY_S) * 1000;
 const SEND_HZ = 30;
 const NAME_COLOR = '#B48CFF';
@@ -149,6 +181,7 @@ setInterval(() => {
   if (!lobbyId) return;
   send({ type: 'game_msg', payload: { k: 'ready', ready: true } });
   send({ type: 'game_msg', payload: { k: 'coopDelta', abilities: ALL_ABILITIES } });
+  if (lookPayload) send({ type: 'game_msg', payload: lookPayload });
 }, 2000);
 
-connect();
+buildLook().then(connect, (e) => { console.log('look failed:', e.message); connect(); });
