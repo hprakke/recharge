@@ -10,6 +10,8 @@ import { authorName, imagesSettled, itemMedia, KIND_ICON } from '../components/i
 import { invalidateInstalled, loadInstalled, loadKind, onHubChange } from '../lib/hub.js';
 import { safeHref } from '../community/format.js';
 import { perfRouteData } from '../perf.js';
+import { recheckProfile } from '../account/session.js';
+import { refreshMpIdentity } from '../account/identity.js';
 import {
   annotate, installedItems, isEmbeddedMod, itemRoute, KINDS, newestAcross, updatesOf,
   type Item, type Kind, type Lists,
@@ -132,6 +134,8 @@ function launch(modded: boolean): void {
   if (launching) return;
   launching = true;
   for (const b of playButtons) b.disabled = true;
+  // Re-read the profile and its look so the identity the game picks up (name, picture, frame) is current (#7).
+  if (modded) { refreshMpIdentity(true); void recheckProfile(); }
   call<{ launched?: boolean; build?: string }>('game.launch', { modded }).then((reply) => {
     toast(reply && reply.launched === false ? 'The game is already running.' : 'Starting IGTAP ' + (modded ? 'modded' : 'vanilla') + '…', 'success');
     window.setTimeout(pollRunning, 2500);

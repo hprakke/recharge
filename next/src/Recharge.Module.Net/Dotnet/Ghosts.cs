@@ -163,10 +163,12 @@ internal static class MpImageCache
 {
 	private const string HubBase = "https://codecade.co.za/recharge";
 	private static readonly Dictionary<string, Sprite> _cache = new Dictionary<string, Sprite>();
+	private static readonly Dictionary<string, Texture2D> _textures = new Dictionary<string, Texture2D>();
 	private static readonly HashSet<string> _loading = new HashSet<string>();
 	private static MpCoroutineRunner _runner;
 
 	public static Sprite Get(string path) => !string.IsNullOrEmpty(path) && _cache.TryGetValue(path, out var s) ? s : null;
+	public static Texture2D GetTexture(string path) => !string.IsNullOrEmpty(path) && _textures.TryGetValue(path, out var t) ? t : null;
 
 	// Starts a fetch for a path if it isn't cached or in flight. Cheap to call every frame.
 	public static void Request(string path)
@@ -195,11 +197,19 @@ internal static class MpImageCache
 		try
 		{
 			if (req.result == UnityWebRequest.Result.Success && DownloadHandlerTexture.GetContent(req) is Texture2D tex && tex != null)
+			{
+				_textures[path] = tex;
 				_cache[path] = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+				Debug.Log($"[MpImageCache] loaded {path} ({tex.width}x{tex.height})");
+			}
 			else
+			{
 				_cache[path] = null;
+				// Logged so a missing picture can be told apart from one that never arrived (#7).
+				Debug.Log($"[MpImageCache] failed {path}: {req.result} {req.responseCode} {req.error}");
+			}
 		}
-		catch { _cache[path] = null; }
+		catch (Exception e) { _cache[path] = null; Debug.Log($"[MpImageCache] failed {path}: {e.GetType().Name} {e.Message}"); }
 		finally { _loading.Remove(path); }
 	}
 }
@@ -224,7 +234,17 @@ internal static class MpGhostManager
 		public Transform[] Jump = new Transform[0];
 		public string SkinFolder; // the peer's skin folder, shown on this ghost
 		public MpGhostSkinner Skinner;
-		public SpriteRenderer PfpSr; // profile picture above the name
+		public TextMesh SkinHint; // "skin not installed: <folder>" under the name (#5)
+		public string SkinHintFor; // folder the hint text was built for; "" = hint hidden
+		public bool SkinMissing; // the peer wears a skin we don't have: body drawn all black until it is installed (#5)
+		public int Id; // relay player id, for the look (frame, name effects) from their "lk" messages
+		public MpLook Look; // null until the peer has sent one
+		public Color NameColor = Color.white;
+		public float NextLabelTick;
+		public TextMesh[] LabelFx = new TextMesh[0]; // glow/outline/pixel-shadow copies behind the name
+		public string LabelFxKey = "";
+		public SpriteRenderer PfpSr; // profile picture above the name, cut to the profile's shape
+		public SpriteRenderer RingSr; // the profile frame around the picture
 		public SpriteRenderer BannerSr; // banner behind the name
 		public string AvatarPath; // hub path, requested from MpImageCache
 		public string BannerPath;
@@ -264,6 +284,27 @@ internal static class MpGhostManager
 			if (g.Jump[i] != null) g.Jump[i].gameObject.SetActive(i < jumps);
 	}
 
+	// Name of the overlay the Skins module (IndicatorSkinApplier) parents to each vanilla indicator renderer.
+	private const string IndicatorSkinOverlayName = "CustomSkinIndicator";
+
+	// The ghost's indicators are cloned from the LOCAL player, so they carried the local player's indicator skin:
+	// Skinmod's overlay renderers plus the vanilla renderers it switched off. Every peer then showed your dash/jump
+	// indicators instead of their own (#6). Drop the overlays and switch the vanilla renderers back on.
+	internal static void ClearLocalIndicatorSkin(Transform indicators)
+	{
+		var overlays = new List<GameObject>();
+		foreach (var sr in indicators.GetComponentsInChildren<SpriteRenderer>(true))
+		{
+			if (sr.gameObject.name == IndicatorSkinOverlayName) { overlays.Add(sr.gameObject); continue; }
+			sr.forceRenderingOff = false;
+		}
+		foreach (var go in overlays)
+		{
+			go.SetActive(false); // Destroy is deferred to end of frame; hide it now
+			Object.Destroy(go);
+		}
+	}
+
 	public static GameObject GetGhostRoot(int id) => _ghosts.TryGetValue(id, out var g) ? g.Root : null;
 
 	public static void ApplySnapshot(List<MpPlayerState> players)
@@ -283,6 +324,8 @@ internal static class MpGhostManager
 			if (!_ghosts.TryGetValue(p.id, out var g))
 			{
 				g = Spawn(p.name, pos, nameColor, stops, p.skin);
+				g.Id = p.id;
+				g.NameColor = nameColor;
 				_ghosts[p.id] = g;
 				var counts = _indicatorCounts.TryGetValue(p.id, out var c) ? c : (0, 0);
 				ApplyIndicators(g, counts.Item1, counts.Item2);
@@ -291,6 +334,7 @@ internal static class MpGhostManager
 			{
 				g.LabelText = string.IsNullOrEmpty(p.name) ? "?" : p.name;
 				g.NameStops = stops;
+				g.NameColor = nameColor;
 				ApplyColors(g, nameColor);
 				if (g.SkinFolder != p.skin)
 				{
@@ -361,6 +405,7 @@ internal static class MpGhostManager
 				g.SpriteTransform.localScale = scale;
 			}
 			UpdateNameplate(g);
+			UpdateSkinHint(g);
 		}
 		foreach (var id in stale) Remove(id);
 	}
@@ -390,8 +435,120 @@ internal static class MpGhostManager
 	// Each frame: request the peer's avatar/banner, show them once fetched, and apply the opacity prefs.
 	private static void UpdateNameplate(GhostEntry g)
 	{
-		ApplyNameplatePart(g.PfpSr, g.AvatarPath, 46f, Color.white, MpDisplay.PfpAlpha);
+		var look = MpLooks.Get(g.Id);
+		if (look != g.Look)
+		{
+			g.Look = look;
+			UpdateLabel(g, g.NameColor);
+		}
+		bool picture = ApplyPicture(g);
 		ApplyNameplatePart(g.BannerSr, g.BannerPath, 54f, g.BannerTint, MpDisplay.BannerAlpha);
+		// The pause glyph sits where the picture goes; lift it above the picture while one shows.
+		if (g.PausedIndicator != null) g.PausedIndicator.transform.localPosition = new Vector3(0f, picture ? PfpY + PfpSize / 2f + 22f : 110f, 0f);
+		if (g.Look != null && g.Look.AnimatedName && Time.unscaledTime >= g.NextLabelTick)
+		{
+			g.NextLabelTick = Time.unscaledTime + 0.05f;
+			UpdateLabel(g, g.NameColor);
+		}
+		UpdateLabelFx(g);
+	}
+
+	private const float PfpY = 128f;
+	private const float PfpSize = 46f;
+
+	// The picture above the name, cut to the player's avatar shape, inside their profile frame (spinning if it spins).
+	private static bool ApplyPicture(GhostEntry g)
+	{
+		var sr = g.PfpSr;
+		if (sr == null) return false;
+		float alpha = MpDisplay.PfpAlpha;
+		Sprite face = null;
+		if (!string.IsNullOrEmpty(g.AvatarPath) && alpha > 0.01f)
+		{
+			MpImageCache.Request(g.AvatarPath);
+			face = MpAvatarArt.Face(g.AvatarPath, MpAvatarArt.ShapeOf(g.Look));
+		}
+		if (face == null)
+		{
+			if (sr.gameObject.activeSelf) sr.gameObject.SetActive(false);
+			if (g.RingSr != null && g.RingSr.gameObject.activeSelf) g.RingSr.gameObject.SetActive(false);
+			return false;
+		}
+		FitSprite(sr, face, PfpSize * MpAvatarArt.FaceFraction(g.Look));
+		sr.color = new Color(1f, 1f, 1f, alpha);
+		if (!sr.gameObject.activeSelf) sr.gameObject.SetActive(true);
+		var ring = MpAvatarArt.Ring(g.Look);
+		if (g.RingSr != null)
+		{
+			if (ring == null) { if (g.RingSr.gameObject.activeSelf) g.RingSr.gameObject.SetActive(false); }
+			else
+			{
+				if (g.RingSr.sprite != ring) FitSprite(g.RingSr, ring, PfpSize);
+				g.RingSr.color = new Color(1f, 1f, 1f, alpha);
+				g.RingSr.transform.localRotation = Quaternion.Euler(0f, 0f, MpAvatarArt.SpinAngle(g.Look));
+				if (!g.RingSr.gameObject.activeSelf) g.RingSr.gameObject.SetActive(true);
+			}
+		}
+		return true;
+	}
+
+	// Glow, outline and pixel shadow: plain copies of the name behind it (TextMesh has no effects of its own).
+	private static void UpdateLabelFx(GhostEntry g)
+	{
+		var tm = g.Label;
+		if (tm == null) return;
+		var look = g.Look;
+		var key = look == null || !(look.Glow || look.Outline || look.Pixel) ? "" :
+			$"{look.Key}|{g.LabelText}|{tm.richText}|{MpDisplay.NameAlpha:F2}|{(g.NameStops != null ? string.Join(",", g.NameStops) : "")}|{ColorUtility.ToHtmlStringRGB(g.NameColor)}";
+		if (key == g.LabelFxKey) return;
+		g.LabelFxKey = key;
+		foreach (var old in g.LabelFx) if (old != null) Object.Destroy(old.gameObject);
+		if (key == "") { g.LabelFx = new TextMesh[0]; return; }
+
+		var copies = new List<TextMesh>();
+		var parentRenderer = tm.GetComponent<MeshRenderer>();
+		void Copy(float dx, float dy, Color c)
+		{
+			var go = new GameObject("NameFx");
+			go.transform.SetParent(tm.transform, false);
+			go.transform.localPosition = new Vector3(dx, dy, 0.01f);
+			var copy = go.AddComponent<TextMesh>();
+			copy.font = tm.font;
+			copy.fontSize = tm.fontSize;
+			copy.characterSize = tm.characterSize;
+			copy.anchor = tm.anchor;
+			copy.alignment = tm.alignment;
+			copy.richText = false;
+			copy.text = tm.richText ? MpNetworkManager.SanitizeForRichText(g.LabelText) : g.LabelText; // same glyphs as the name
+			copy.color = c;
+			var r = go.GetComponent<MeshRenderer>();
+			if (r != null && parentRenderer != null)
+			{
+				r.sharedMaterial = parentRenderer.sharedMaterial;
+				r.sortingLayerID = parentRenderer.sortingLayerID;
+				r.sortingOrder = parentRenderer.sortingOrder - 1;
+			}
+			copies.Add(copy);
+		}
+		float a = Mathf.Clamp01(MpDisplay.NameAlpha);
+		if (look.Glow)
+		{
+			var glow = MpNameFx.Glow(look, g.NameStops, g.NameColor);
+			glow.a = 0.22f * a;
+			for (int i = 0; i < 8; i++)
+			{
+				float ang = i * Mathf.PI / 4f;
+				Copy(Mathf.Cos(ang) * 3f, Mathf.Sin(ang) * 3f, glow);
+			}
+		}
+		var edge = MpNameFx.Edge(look);
+		edge.a = a;
+		if (look.Outline)
+		{
+			Copy(1.5f, 0f, edge); Copy(-1.5f, 0f, edge); Copy(0f, 1.5f, edge); Copy(0f, -1.5f, edge);
+		}
+		if (look.Pixel) Copy(2.5f, -2.5f, edge);
+		g.LabelFx = copies.ToArray();
 	}
 
 	private static void ApplyNameplatePart(SpriteRenderer sr, string path, float desiredHeight, Color tint, float alpha)
@@ -419,8 +576,9 @@ internal static class MpGhostManager
 	// rather than a colour; the alpha keeps the ghost translucent.
 	private static void ApplyColors(GhostEntry g, Color nameColor)
 	{
+		var body = BodyColor(g);
 		foreach (var partSr in g.Body)
-			if (partSr != null) partSr.color = new Color(1f, 1f, 1f, MpDisplay.PlayerAlpha);
+			if (partSr != null) partSr.color = body;
 		UpdateLabel(g, nameColor);
 	}
 
@@ -434,16 +592,48 @@ internal static class MpGhostManager
 		return parts;
 	}
 
+	// A peer's skin is drawn only when the same skin folder is installed here; otherwise the ghost stays
+	// vanilla. Say so under the name instead of silently showing the default look (#5, option B).
+	private static void UpdateSkinHint(GhostEntry g)
+	{
+		var bridge = Recharge.ModApi.SkinGhostBridge.Current;
+		bool missing = !string.IsNullOrEmpty(g.SkinFolder) && (bridge == null || !bridge.HasSkin(g.SkinFolder));
+		if (missing != g.SkinMissing)
+		{
+			g.SkinMissing = missing;
+			var body = BodyColor(g);
+			foreach (var partSr in g.Body)
+				if (partSr != null) partSr.color = body;
+		}
+		if (g.SkinHint == null) return;
+		var want = missing ? g.SkinFolder : "";
+		if (want == g.SkinHintFor) return;
+		g.SkinHintFor = want;
+		g.SkinHint.gameObject.SetActive(missing);
+		if (missing) g.SkinHint.text = "skin not installed: " + SkinHintName(want);
+	}
+
+	// A peer whose skin isn't installed is drawn as an all-black silhouette, so it never passes for a vanilla player;
+	// the grey hint under the name says which skin it is.
+	private static Color BodyColor(GhostEntry g) =>
+		g.SkinMissing ? new Color(0f, 0f, 0f, MpDisplay.PlayerAlpha) : new Color(1f, 1f, 1f, MpDisplay.PlayerAlpha);
+
+	internal static string SkinHintName(string folder) => folder.Length > 24 ? folder.Substring(0, 23) + "…" : folder;
+
 	// Renders the ghost's name: a per-character gradient (rich text, alpha from the opacity pref) when it has stops, else solid.
 	private static void UpdateLabel(GhostEntry g, Color nameColor)
 	{
 		var tm = g.Label;
 		if (tm == null) return;
-		if (g.NameStops != null && g.NameStops.Length >= 2)
+		var look = g.Look;
+		bool animated = look != null && (look.Shimmer || look.Rainbow || look.Pulse);
+		float pulse = MpNameFx.PulseScale(look, Time.unscaledTime);
+		tm.transform.localScale = new Vector3(pulse, pulse, 1f);
+		if ((g.NameStops != null && g.NameStops.Length >= 2) || animated)
 		{
-			byte a = (byte)Mathf.RoundToInt(Mathf.Clamp01(MpDisplay.NameAlpha) * 255f);
+			// Same colours and effects as the chat box (MpNameFx), with the opacity pref as alpha.
 			tm.richText = true;
-			tm.text = MpNetworkManager.GradientSpansRGBA(MpNetworkManager.SanitizeForRichText(g.LabelText), g.NameStops, a);
+			tm.text = MpNameFx.Markup(MpNetworkManager.SanitizeForRichText(g.LabelText), g.NameStops, nameColor, look, Time.unscaledTime, MpDisplay.NameAlpha);
 		}
 		else
 		{
@@ -476,6 +666,7 @@ internal static class MpGhostManager
 			if (anim != null) anim.updateMode = AnimatorUpdateMode.UnscaledTime;
 			spriteTransform = spriteGo.transform;
 			indicators = spriteTransform.Find("Indicators");
+			if (indicators != null) ClearLocalIndicatorSkin(indicators);
 		}
 		else
 		{
@@ -521,6 +712,7 @@ internal static class MpGhostManager
 			var jumpGo = Object.Instantiate(_jumpTemplate.gameObject, jumpTarget);
 			jumpGo.name = "JumpIndicators";
 			StripToVisuals(jumpGo);
+			ClearLocalIndicatorSkin(jumpGo.transform);
 			jumpGo.transform.localPosition = Vector3.zero;
 			jumpGo.transform.localRotation = Quaternion.identity;
 			jumpGo.transform.localScale = Vector3.one;
@@ -551,9 +743,31 @@ internal static class MpGhostManager
 			labelRenderer.sortingOrder = sr.sortingOrder + 10;
 		}
 
+		var hintGo = new GameObject("SkinHint");
+		hintGo.transform.SetParent(root.transform, false);
+		hintGo.transform.localPosition = new Vector3(0f, 50f, 0f);
+		var hint = hintGo.AddComponent<TextMesh>();
+		hint.fontSize = 48;
+		hint.characterSize = 4.5f;
+		hint.anchor = TextAnchor.MiddleCenter;
+		hint.alignment = TextAlignment.Center;
+		hint.richText = false; // the folder name comes from a peer
+		hint.color = new Color(0.8f, 0.8f, 0.8f, 0.75f);
+		var hintRenderer = hintGo.GetComponent<MeshRenderer>();
+		if (hintRenderer != null && sr != null)
+		{
+			hintRenderer.sortingLayerID = sr.sortingLayerID;
+			hintRenderer.sortingOrder = sr.sortingOrder + 10;
+		}
+		hintGo.SetActive(false);
+		entry.SkinHint = hint;
+		entry.SkinHintFor = "";
+		UpdateSkinHint(entry);
+
 		// Nameplate: a banner behind the name and the profile picture above it.
 		entry.BannerSr = CreateNameplatePart(root.transform, "Banner", new Vector3(0f, 75f, 0f), unlitShader, sr, 9);
-		entry.PfpSr = CreateNameplatePart(root.transform, "Pfp", new Vector3(0f, 128f, 0f), unlitShader, sr, 11);
+		entry.RingSr = CreateNameplatePart(root.transform, "PfpRing", new Vector3(0f, PfpY, 0f), unlitShader, sr, 11);
+		entry.PfpSr = CreateNameplatePart(root.transform, "Pfp", new Vector3(0f, PfpY, 0f), unlitShader, sr, 12);
 
 		var pausedGo = new GameObject("PausedIndicator");
 		pausedGo.transform.SetParent(root.transform, false);

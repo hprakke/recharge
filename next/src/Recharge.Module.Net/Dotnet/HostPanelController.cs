@@ -74,8 +74,13 @@ internal class HostPanelController : MonoBehaviour
 	private static readonly System.Reflection.FieldInfo StartHasRunField = Reflect.FieldOf<pauseMenuScript>("startHasRun");
 
 	/// <summary>Main thread. Called after the relay accepted lobby.host or lobby.join.</summary>
-	public void RequestEnterWorld()
+	// leavingScene: the world scene being left for the title screen; until it has gone, it doesn't count as "already in
+	// a world" (a slow fade or load would otherwise cancel the request and leave everyone on the title screen, #4).
+	private string _enterWorldLeaving;
+
+	public void RequestEnterWorld(string leavingScene = null)
 	{
+		_enterWorldLeaving = leavingScene;
 		_enterWorldPending = true;
 		_enterWorldAfter = Time.unscaledTime + 3f;
 		_enterWorldGiveUp = Time.unscaledTime + 120f;
@@ -87,12 +92,23 @@ internal class HostPanelController : MonoBehaviour
 		if (Time.unscaledTime > _enterWorldGiveUp) { _enterWorldPending = false; Debug.Log("[HostPanel] enter-world gave up (no title menu)"); return; }
 		var mgr = MpNetworkManager.Instance;
 		if (mgr == null || !mgr.InLobby || _menu == null || Time.unscaledTime < _enterWorldAfter) return;
-		if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != "MainMenu") { _enterWorldPending = false; return; } // already in a world
+		var active = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+		if (active != "MainMenu")
+		{
+			if (active == _enterWorldLeaving) return; // still on the way out to the title screen
+			_enterWorldPending = false; // already in a world
+			return;
+		}
+		_enterWorldLeaving = null;
 		if (StartHasRunField != null && StartHasRunField.GetValue(_menu) is bool started && !started) return;
 		_enterWorldPending = false;
 		Debug.Log("[HostPanel] entering the lobby's world from the title screen");
 		TryConsumePendingMapLoad();
 	}
+
+	private const float PanelHeight = 560f;
+	private const float PanelTitleY = 245f;
+	private const float PanelCloseY = -250f; // below the picker's Cancel (-205, 46 tall) and the status line (-185)
 
 	public void InstallMenuRow(pauseMenuScript menu)
 	{
@@ -122,13 +138,13 @@ internal class HostPanelController : MonoBehaviour
 	private void BuildPanelContent(GameObject panel)
 	{
 		var root = panel.transform;
-		PauseMenuHelper.NormalizePanelLayout(panel);
+		// 560 tall like the DOTnet panel: 640 (title at 300, Back at -300) ran off a 1080p screen. The window title
+		// already reads "Host Panel", so there is no second heading.
+		PauseMenuHelper.NormalizePanelLayout(panel, PanelTitleY, PanelCloseY);
 		var panelRt = panel.GetComponent<RectTransform>();
-		if (panelRt != null) panelRt.sizeDelta = new Vector2(620f, 640f);
+		if (panelRt != null) panelRt.sizeDelta = new Vector2(620f, PanelHeight);
 
-		PanelWidgets.CreateDivider(root, new Vector2(0, 225), 580);
-		AddLabel(root, "HostPanel_Heading", new Vector2(0, 200), new Vector2(560, 36), "Host Panel",
-			24f, PanelWidgets.DefaultAccentColor, TextAlignmentOptions.Center);
+		PanelWidgets.CreateDivider(root, new Vector2(0, 212), 580);
 
 		_modeButton = AddButton(root, "HostPanel_Mode", new Vector2(-152, 150), new Vector2(148, 60), "Mode: Normal",
 			16f, Color.white, TextAlignmentOptions.Center, OnCycleModeClicked).GetComponent<Button>();
@@ -234,7 +250,7 @@ internal class HostPanelController : MonoBehaviour
 		_pickerPageLabel = AddLabel(_pickerSection.transform, "HostPanel_PickerPageLabel", new Vector2(0, -160),
 			new Vector2(180, 30), "", 14f, new Color(1f, 1f, 1f, 0.6f), TextAlignmentOptions.Center);
 
-		AddButton(_pickerSection.transform, "HostPanel_PickerCancel", new Vector2(0, -215), new Vector2(260, 50),
+		AddButton(_pickerSection.transform, "HostPanel_PickerCancel", new Vector2(0, -205), new Vector2(260, 46),
 			"Cancel", 20f, Color.white, TextAlignmentOptions.Center, () => _activePicker = PickerKind.None);
 		_pickerSection.SetActive(false);
 	}
@@ -435,7 +451,7 @@ internal class HostPanelController : MonoBehaviour
 			if (mgr.PendingHostMapKind == "base") _selectedMapIndex = -2;
 			else if (mgr.PendingHostMapKind == "bside") _selectedMapIndex = -3;
 			mgr.PendingHostMapKind = null;
-			mgr.SendGameMessage(new JObject { ["k"] = "ready", ["ready"] = true });
+			SendAndApply(mgr, new JObject { ["k"] = "ready", ["ready"] = true });
 		}
 
 		if (mgr != null && mgr.LocalPlayerId != 0 && mgr.LocalPlayerId != _lastKnownPlayerId)
@@ -445,7 +461,7 @@ internal class HostPanelController : MonoBehaviour
 			if (resumed)
 			{
 				_autoReadyTried = true;
-				mgr.SendGameMessage(new JObject { ["k"] = "ready", ["ready"] = isHost || _localReadyIntent });
+				SendAndApply(mgr, new JObject { ["k"] = "ready", ["ready"] = isHost || _localReadyIntent });
 			}
 		}
 
@@ -576,6 +592,7 @@ internal class HostPanelController : MonoBehaviour
 	private float _cloneHideAccumulator;
 	private const float CloneHideInterval = 0.5f;
 	private int _lastAppliedRoundId = -1;
+	private int _lastAppliedRoundFrom = -1;
 	private int _sentRoundId;
 	private float _roundResendAccumulator;
 	private const float RoundResendInterval = 3f;
@@ -670,7 +687,7 @@ internal class HostPanelController : MonoBehaviour
 			if (_readyResendAccumulator >= ReadyResendInterval)
 			{
 				_readyResendAccumulator = 0f;
-				mgr.SendGameMessage(new JObject { ["k"] = "ready", ["ready"] = mgr.IsHost || _localReadyIntent });
+				SendAndApply(mgr, new JObject { ["k"] = "ready", ["ready"] = mgr.IsHost || _localReadyIntent });
 			}
 			return;
 		}
@@ -712,8 +729,11 @@ internal class HostPanelController : MonoBehaviour
 		{
 			var roundId = payload["roundId"]?.Value<int>() ?? -1;
 			Debug.Log($"[HostPanel] recv start: from={from} roundId={roundId} lastApplied={_lastAppliedRoundId} localId={MpNetworkManager.Instance?.LocalPlayerId}");
-			if (roundId == _lastAppliedRoundId) return;
+			// The host resends its start; apply each (host, round) once. Keyed by sender too, so another host's round 1
+			// (a new lobby, or a host change) is not mistaken for a repeat of the last one.
+			if (roundId == _lastAppliedRoundId && from == _lastAppliedRoundFrom) return;
 			_lastAppliedRoundId = roundId;
+			_lastAppliedRoundFrom = from;
 
 			var modeStr = (string)payload["mode"];
 			_mode = modeStr == "coop" ? Mode.Coop : modeStr == "hideseek" ? Mode.HideAndSeek : Mode.Normal;
@@ -869,7 +889,12 @@ internal class HostPanelController : MonoBehaviour
 		_pendingSceneChangeKind = null;
 		var mgrForScene = MpNetworkManager.Instance;
 		if (mgrForScene != null) mgrForScene.PendingBaseGameHard = kind == "bside";
+		var leaving = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+		bool fromWorld = leaving != "MainMenu";
 		if (kind == "bside") _menu.changeSceneHard(); else _menu.changeScene();
+		// From inside a world, changeScene goes to the title screen first; nothing then entered the round's world, so a
+		// base/B-side round left everyone stuck on the title (#4). Enter it from there like a join does.
+		if (fromWorld) RequestEnterWorld(leaving);
 	}
 
 	private bool _pendingTeleportToStart;
@@ -895,7 +920,7 @@ internal class HostPanelController : MonoBehaviour
 		{
 			// No host spawn (older host, or base game): fall back to the map's start gate.
 			courseScript firstCourse = null;
-			foreach (var c in Object.FindObjectsByType<courseScript>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+			foreach (var c in CoopManager.SceneObjects<courseScript>())
 				if (c != null && (firstCourse == null || c.courseNumber < firstCourse.courseNumber)) firstCourse = c;
 			if (firstCourse == null) return;
 			var gate = firstCourse.GetComponentInChildren<startGate>(true);
@@ -917,7 +942,7 @@ internal class HostPanelController : MonoBehaviour
 		if (mgr == null || !mgr.InLobby) return;
 		bool currentlyReady = _readyStates.TryGetValue(mgr.LocalPlayerId, out var r) && r;
 		_localReadyIntent = !currentlyReady;
-		mgr.SendGameMessage(new JObject { ["k"] = "ready", ["ready"] = !currentlyReady });
+		SendAndApply(mgr, new JObject { ["k"] = "ready", ["ready"] = !currentlyReady });
 		if (!currentlyReady) TryConsumePendingMapLoad();
 	}
 
@@ -1043,7 +1068,9 @@ internal class HostPanelController : MonoBehaviour
 		var abilities = new JObject();
 		foreach (var kv in _abilityEnabled) abilities[kv.Key] = kv.Value;
 
-		_sentRoundId++;
+		// Past any round this client already applied (as a joiner, or before a host change), or its own start
+		// would be dropped as a repeat by OnGameMessage and the host would sit the round out.
+		_sentRoundId = Mathf.Max(_sentRoundId, _lastAppliedRoundId) + 1;
 		_roundResendAccumulator = 0f;
 		_roundPlayerCount = everyone.Count;
 		if (_mode == Mode.HideAndSeek)
@@ -1068,7 +1095,16 @@ internal class HostPanelController : MonoBehaviour
 			startMsg["seekSeconds"] = _roundSeekSeconds;
 		}
 		if (_hasRoundSpawn) { startMsg["spawnX"] = _roundSpawnX; startMsg["spawnY"] = _roundSpawnY; }
-		mgr.SendGameMessage(startMsg);
+		SendAndApply(mgr, startMsg);
+	}
+
+	// NetClient drops game messages echoed back from our own id, but this panel learns its own ready state and the
+	// host's own round start from OnGameMessage. Without applying them here the local player stayed "Waiting" and a
+	// co-op round could never start (#4). Both are idempotent: ready overwrites, start is de-duplicated by roundId.
+	private void SendAndApply(MpNetworkManager mgr, JObject msg)
+	{
+		mgr.SendGameMessage(msg);
+		OnGameMessage(mgr.LocalPlayerId, msg);
 	}
 
 	private void ResendCurrentRoundState()

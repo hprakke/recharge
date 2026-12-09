@@ -160,12 +160,14 @@ public class MpNetworkManager : MonoBehaviour
 			StatusText = "Join failed: " + reason;
 			SetLobby(0, null);
 			MpGhostManager.Clear();
+			MpLooks.Clear();
 			LastSnapshotPlayers.Clear();
 		});
 		_net.Left += () => RunOnMain(() =>
 		{
 			SetLobby(0, null);
 			MpGhostManager.Clear();
+			MpLooks.Clear();
 			LastSnapshotPlayers.Clear();
 			StatusText = "Connected";
 		});
@@ -212,6 +214,11 @@ public class MpNetworkManager : MonoBehaviour
 		{
 			if (from != LocalPlayerId)
 				MpGhostManager.SetIndicators(from, IntOf(payload, "d"), IntOf(payload, "j"));
+			return;
+		}
+		if (kind == "lk")
+		{
+			if (from != LocalPlayerId) MpLooks.Set(from, MpLook.FromWire(payload));
 			return;
 		}
 		Debug.Log($"[MpNet] recv game_msg from={from} k={kind} localId={LocalPlayerId} hasSubscriber={OnGameMessage != null}");
@@ -358,6 +365,7 @@ public class MpNetworkManager : MonoBehaviour
 	private static string _idAvatar;
 	private static string _idBanner;
 	private static string _idBannerColor;
+	private static MpLook _idLook;
 	private static long _idStamp = long.MinValue;
 	private static bool _idChecked;
 	private static float _idNextCheck;
@@ -372,7 +380,7 @@ public class MpNetworkManager : MonoBehaviour
 		{
 			if (!File.Exists(IdentityPath))
 			{
-				_idName = null; _idColor = null; _idGradient = null; _idAvatar = null; _idBanner = null; _idBannerColor = null; _idStamp = 0;
+				_idName = null; _idColor = null; _idGradient = null; _idAvatar = null; _idBanner = null; _idBannerColor = null; _idLook = null; _idStamp = 0;
 				return;
 			}
 			long stamp = File.GetLastWriteTimeUtc(IdentityPath).Ticks;
@@ -393,6 +401,7 @@ public class MpNetworkManager : MonoBehaviour
 			_idBanner = NonEmptyPath((string)jo["banner"]);
 			var bannerCol = (string)jo["bannerColor"];
 			_idBannerColor = IsHexColor(bannerCol) ? bannerCol : null;
+			_idLook = MpLook.FromIdentity(jo);
 		}
 		catch { /* keep whatever we last read */ }
 	}
@@ -402,6 +411,7 @@ public class MpNetworkManager : MonoBehaviour
 		=> !string.IsNullOrEmpty(p) && p.Length <= 160 && (p.StartsWith("/api/avatars/") || p.StartsWith("/api/banners/")) ? p : null;
 
 	public static string GetAvatarPath() { EnsureIdentity(); return _idAvatar ?? ""; }
+	internal static MpLook GetLocalLook() { EnsureIdentity(); return _idLook; }
 	public static string GetBannerPath() { EnsureIdentity(); return _idBanner ?? ""; }
 	public static string GetBannerColorHex() { EnsureIdentity(); return _idBannerColor ?? ""; }
 
@@ -493,20 +503,6 @@ public class MpNetworkManager : MonoBehaviour
 		return sb.ToString();
 	}
 
-	// Per-character gradient spans with an explicit alpha byte, for the ghost head-labels (so the opacity slider still applies).
-	internal static string GradientSpansRGBA(string text, string[] stops, byte alpha)
-	{
-		var sb = new System.Text.StringBuilder(text.Length * 26);
-		string aa = alpha.ToString("X2");
-		int n = text.Length;
-		for (int i = 0; i < n; i++)
-		{
-			float t = n <= 1 ? 0f : (float)i / (n - 1);
-			sb.Append("<color=").Append(LerpStops(stops, t)).Append(aa).Append('>').Append(text[i]).Append("</color>");
-		}
-		return sb.ToString();
-	}
-
 	// Maps t in [0,1] across the stop list and linearly interpolates the two bounding stops to a #rrggbb.
 	private static string LerpStops(string[] stops, float t)
 	{
@@ -593,6 +589,7 @@ public class MpNetworkManager : MonoBehaviour
 		_stateSendAccumulator = 0f;
 		SendLocalState();
 		SendIndicators();
+		SendLook();
 	}
 
 	private void SendLocalState()
@@ -624,6 +621,20 @@ public class MpNetworkManager : MonoBehaviour
 		_sentJumps = jumps;
 		_indicatorResendAt = Time.unscaledTime + 1f;
 		SendGameMessage(new JObject { ["k"] = "ind", ["d"] = dashes, ["j"] = jumps });
+	}
+
+	// The frame/shape/name effects go out through game_msg too (the relay forwards only state fields it knows): on every
+	// change, plus every few seconds so players who join later get them (#7).
+	private string _sentLookKey;
+	private float _lookResendAt;
+	private void SendLook()
+	{
+		var look = GetLocalLook();
+		var key = look?.Key ?? "";
+		if (key == _sentLookKey && Time.unscaledTime < _lookResendAt) return;
+		_sentLookKey = key;
+		_lookResendAt = Time.unscaledTime + 4f;
+		SendGameMessage(look != null ? look.ToWire() : new JObject { ["k"] = "lk" });
 	}
 
 	internal static string SanitizeForRichText(string s) => NetText.SanitizeForRichText(s);

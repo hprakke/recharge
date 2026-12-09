@@ -46,6 +46,13 @@ internal class CoopManager
 	private bool _lastDash, _lastWallJump, _lastDoubleJump, _lastBlockSwap;
 	private int _playerCount;
 	private Saveloader _realSaveloader;
+	// Live co-op economy as of the last tick. Movement.load (run by a scene/map reload)
+	// overwrites currencies, global upgrades and air dash/jump counts with the real save;
+	// RefreshSceneReferences puts these back so the real save never leaks into the round.
+	private readonly Dictionary<globalStats.Currencies, double> _liveCurrency = new Dictionary<globalStats.Currencies, double>();
+	private readonly Dictionary<globalStats.globalUpgradeSet, double> _liveGlobalUpgrade = new Dictionary<globalStats.globalUpgradeSet, double>();
+	private int _liveMaxAirDashes = -1, _liveMaxAirJumps = -1;
+	private int _liveOmniDash = -1; // -1 unknown, else 0/1: reloading the real save would otherwise turn omni-dash back on
 
 	private readonly List<upgradeBox> _hiddenCloneBoxes = new List<upgradeBox>();
 	private readonly List<courseScript> _blankedCloneMultCourses = new List<courseScript>();
@@ -65,7 +72,7 @@ internal class CoopManager
 
 		_isHost = isHost;
 		_courses.Clear();
-		_courses.AddRange(UnityEngine.Object.FindObjectsByType<courseScript>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+		_courses.AddRange(SceneObjects<courseScript>());
 		RebuildMovers();
 
 		DisableClones();
@@ -97,6 +104,11 @@ internal class CoopManager
 		ScaleMovementUpgradeCosts(playerCount);
 
 		CaptureBaseline();
+		_liveCurrency.Clear();
+		_liveGlobalUpgrade.Clear();
+		_liveMaxAirDashes = _liveMaxAirJumps = -1;
+		_liveOmniDash = -1;
+		CaptureLiveEconomy();
 	}
 
 	public void RefreshSceneReferences(Movement localMovement)
@@ -106,9 +118,10 @@ internal class CoopManager
 		_realSaveloader = UnityEngine.Object.FindFirstObjectByType<Saveloader>();
 		if (_realSaveloader != null) _realSaveloader.CancelInvoke("autosave");
 		_courses.Clear();
-		_courses.AddRange(UnityEngine.Object.FindObjectsByType<courseScript>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+		_courses.AddRange(SceneObjects<courseScript>());
 		RebuildMovers();
 		ModeSaveFile.Restore(ModeSaveFile.RealSaveFolder(), _localMovement, _courses);
+		RestoreLiveEconomy();
 		_localMovement.dashUnlocked = _lastDash;
 		_localMovement.wallJumpUnlocked = _lastWallJump;
 		_localMovement.doubleJumpUnlocked = _lastDoubleJump;
@@ -137,6 +150,32 @@ internal class CoopManager
 		DisableClones();
 		ScaleBaseRewards(_playerCount);
 		ScaleMovementUpgradeCosts(_playerCount);
+	}
+
+	private void CaptureLiveEconomy()
+	{
+		foreach (globalStats.Currencies c in Enum.GetValues(typeof(globalStats.Currencies)))
+			_liveCurrency[c] = globalStats.currencyLookup[c];
+		foreach (globalStats.globalUpgradeSet u in Enum.GetValues(typeof(globalStats.globalUpgradeSet)))
+			_liveGlobalUpgrade[u] = globalStats.globalUpgradeDict[u];
+		if (_localMovement != null)
+		{
+			_liveMaxAirDashes = _localMovement.maxAirDashes;
+			_liveMaxAirJumps = _localMovement.maxAirJumps;
+			_liveOmniDash = _localMovement.omniDashUnlocked ? 1 : 0;
+		}
+	}
+
+	private void RestoreLiveEconomy()
+	{
+		foreach (var kv in _liveCurrency) globalStats.currencyLookup[kv.Key] = kv.Value;
+		foreach (var kv in _liveGlobalUpgrade) globalStats.globalUpgradeDict[kv.Key] = kv.Value;
+		if (_localMovement != null)
+		{
+			if (_liveMaxAirDashes >= 0) _localMovement.maxAirDashes = _liveMaxAirDashes;
+			if (_liveMaxAirJumps >= 0) _localMovement.maxAirJumps = _liveMaxAirJumps;
+			if (_liveOmniDash >= 0) _localMovement.omniDashUnlocked = _liveOmniDash == 1;
+		}
 	}
 
 	private static List<upgradeBox> GetUpgradeBoxes(courseScript course) => ModeSaveFile.GetUpgradeBoxes(course);
@@ -183,13 +222,30 @@ internal class CoopManager
 		}
 	}
 
+	// The level's own objects only. FindObjectsByType also returns the Maps module's template copies, parked under a
+	// hidden RechargeMaps_AssetTemplates holder in DontDestroyOnLoad; their dictionaries are empty, so treating one as a
+	// course threw KeyNotFound (cashPerLoop, GLOBAL) from UpdateReward/save and co-op never began (#4).
+	internal static List<T> SceneObjects<T>() where T : Component
+	{
+		var list = new List<T>();
+		foreach (var o in UnityEngine.Object.FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+		{
+			if (o == null) continue;
+			var scene = o.gameObject.scene;
+			if (!scene.IsValid() || scene.name == "DontDestroyOnLoad" || o.transform.root.name == "RechargeMaps_AssetTemplates") continue;
+			list.Add(o);
+		}
+		return list;
+	}
+
 	private void DisableClones()
 	{
 		_disabledClones.Clear();
-		foreach (var c in UnityEngine.Object.FindObjectsByType<clonesScript>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+		foreach (var c in SceneObjects<clonesScript>())
 		{
 			if (!c.enabled) continue;
 			c.onPrestige(true);
+			if (c == null) continue; // onPrestige destroys clones; never touch a destroyed object
 			c.enabled = false;
 			c.gameObject.SetActive(false);
 			_disabledClones.Add(c);
@@ -233,8 +289,12 @@ private void CaptureBaseline()
 		if (!Active) return;
 
 		if (!isHost) ApplyMoverLerp(unscaledDt);
+		// Refresh runs before Tick in the same frame a reloaded player appears, so this
+		// snapshot is always the pre-reload co-op state when it is needed.
+		if (_localMovement != null) CaptureLiveEconomy();
 
-		_realSaveloader?.CancelInvoke("manualSave");
+		// Unity objects: `?.` skips the destroyed-object check, so after a scene change this threw every frame (#4).
+		if (_realSaveloader != null) _realSaveloader.CancelInvoke("manualSave");
 
 		_deltaAccumulator += unscaledDt;
 		if (_deltaAccumulator >= DeltaInterval)
@@ -278,6 +338,8 @@ private void CaptureBaseline()
 		{
 			ApplySnapshot(payload);
 		}
+		// A peer's change applied after this frame's Tick must survive a reload in the next frame.
+		if (_localMovement != null) CaptureLiveEconomy();
 	}
 
 	private JObject BuildCoursesDelta()
@@ -632,7 +694,7 @@ private void CaptureBaseline()
 			b.gameObject.SetActive(false);
 			if (!_hiddenCloneBoxes.Contains(b)) _hiddenCloneBoxes.Add(b);
 		}
-		foreach (var c in UnityEngine.Object.FindObjectsByType<courseScript>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+		foreach (var c in SceneObjects<courseScript>())
 		{
 			if (c.personalBonusDisplay == null || c.personalBonusDisplay.text.Length == 0) continue;
 			c.personalBonusDisplay.text = "";
@@ -710,6 +772,11 @@ internal static class ModeSaveFile
 			localMovement.wallJumpUnlocked = false;
 			localMovement.doubleJumpUnlocked = false;
 			localMovement.blockSwapUnlocked = false;
+			// A fresh co-op save starts from nothing: without these the real save's omni-dash and extra air
+			// dashes/jumps carried into the round (#4). Unlocking dash/double jump later raises the counts to 1.
+			localMovement.omniDashUnlocked = false;
+			localMovement.maxAirDashes = 0;
+			localMovement.maxAirJumps = 0;
 		}
 		foreach (var course in courses)
 		{

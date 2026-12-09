@@ -122,6 +122,29 @@ namespace Recharge.App.Bridge
             string? bannerColor = NormalizeHex(ReadString(args, "bannerColor"));
             if (bannerColor != null) model["bannerColor"] = new JsonString(bannerColor);
 
+            // The profile frame (ring colours sampled clockwise from the top), avatar shape and name effects (#7).
+            var ring = ReadRing(args);
+            if (ring != null)
+            {
+                model["ring"] = ring;
+                model["ringSquare"] = ReadBool(args, "ringSquare") ? JsonBool.True : JsonBool.False;
+                model["ringSpin"] = ReadBool(args, "ringSpin") ? JsonBool.True : JsonBool.False;
+                model["ringGap"] = ReadBool(args, "ringGap") ? JsonBool.True : JsonBool.False;
+                model["ringWeight"] = JsonNumber.From(Math.Min(0.3, Clamp01(args, "ringWeight", 0.08)));
+            }
+            string? shape = ReadString(args, "shape");
+            if (shape != null && Array.IndexOf(Shapes, shape) >= 0) model["shape"] = new JsonString(shape);
+            var fx = new JsonArray();
+            if (args.TryGetValue("nameFx", out JsonNode fxNode) && fxNode is JsonArray fxArr)
+            {
+                var seen = new HashSet<string>();
+                foreach (JsonNode item in fxArr)
+                    if (item is JsonString e && Array.IndexOf(NameEffects, e.Value) >= 0 && seen.Add(e.Value)) fx.Add(new JsonString(e.Value));
+            }
+            if (fx.Count > 0) model["nameFx"] = fx;
+            string? fxColor = NormalizeHex(ReadString(args, "fxColor"));
+            if (fxColor != null) model["fxColor"] = new JsonString(fxColor);
+
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -137,6 +160,32 @@ namespace Recharge.App.Bridge
             result["written"] = JsonBool.True;
             result["path"] = new JsonString(path);
             return result;
+        }
+
+        private static readonly string[] Shapes = { "circle", "squircle", "hex", "diamond" };
+        private static readonly string[] NameEffects = { "shimmer", "glow", "outline", "pixel", "rainbow", "pulse" };
+        /// <summary>How many ring colours the UI sends (account/gameStyle.ts RING_SAMPLES).</summary>
+        public const int RingSamples = 72;
+
+        private static bool ReadBool(JsonObject args, string key) =>
+            args.TryGetValue(key, out JsonNode node) && node is JsonBool b && b.Value;
+
+        /// <summary>Exactly RingSamples "#RRGGBBAA" colours (upper-cased), or null. The Net module trusts this file.</summary>
+        private static JsonArray? ReadRing(JsonObject args)
+        {
+            if (!args.TryGetValue("ring", out JsonNode node) || node is not JsonArray arr || arr.Count != RingSamples) return null;
+            var ring = new JsonArray();
+            foreach (JsonNode item in arr)
+            {
+                if (item is not JsonString s || s.Value.Length != 9 || s.Value[0] != '#') return null;
+                for (int i = 1; i < 9; i++)
+                {
+                    char c = s.Value[i];
+                    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return null;
+                }
+                ring.Add(new JsonString(s.Value.ToUpperInvariant()));
+            }
+            return ring;
         }
 
         private static string? ReadString(JsonObject args, string key) =>
