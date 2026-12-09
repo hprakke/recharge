@@ -58,4 +58,4 @@ show vanilla indicators driven by each peer's own dash/jump state.
 ## Review and smoke
 
 - Code review (branch, high, 2026-12-09): no findings for this item.
-- Smoke test: pending.
+- Smoke test: ✅ with #3–#7 + #11 together, 2026-12-09 (G6 not run); table in `../7-dotnet-profile-pictures/README.md`.

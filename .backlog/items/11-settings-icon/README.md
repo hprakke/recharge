@@ -2,7 +2,7 @@
 
 - **Type:** bug
 - **Area:** app UI
-- **Branch:** `fix/11-settings-icon` · **PR:** —
+- **Branch:** `fix/11-settings-icon`; shipped with `fix/dotnet-3-7` (same change, 686463b) · **PR:** —
 - **Status:** in progress (fix done and verified; full smoke test before the PR)
 
 ## Problem / goal
@@ -83,4 +83,4 @@ Problems listed per route (not-logged-in errors) are the same in before and afte
 
 - Code review (medium): no bugs in the fix. Findings on the snapshot tool (noise floor, size-change details, docs) were
   fixed on `dev-harness` (7300423). Test 11.2 was widened from 3 sidebar icons to every icon with an explicit known list.
-- Smoke test: app flows A1–A5 (default snapshot routes): pass, no new failed calls or JS errors. Full checklist before the PR.
+- Smoke test: app flows A1–A5 (default snapshot routes): pass, no new failed calls or JS errors. Full checklist with #3–#7, 2026-12-09: ✅ (G6 not run); table in `../7-dotnet-profile-pictures/README.md`.
