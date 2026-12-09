@@ -6,6 +6,7 @@ import { button } from '../components/button.js';
 import { modal } from '../components/modal.js';
 import { toast } from '../components/toast.js';
 import { openAuthModal } from '../account/index.js';
+import { refreshMpIdentity } from '../account/identity.js';
 import { currentUser, onSession, refreshSession } from '../account/session.js';
 import { hubJson } from '../community/api.js';
 import { normalizeProfile, type Profile } from '../community/format.js';
@@ -313,6 +314,8 @@ function start(root: HTMLElement, username: string, hub: Profile, loaded: Ext, s
       await refreshSession();
       saved = JSON.parse(JSON.stringify(draft));
       primeStyle(username, { name: draft.name, avatar: draft.avatar, accent: draft.theme.accent });
+      // The new frame and name effects reach the game too (#7).
+      refreshMpIdentity();
       toast('Profile saved.', 'success');
       return true;
     } catch (error) {

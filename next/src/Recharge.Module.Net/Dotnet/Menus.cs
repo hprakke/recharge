@@ -226,6 +226,10 @@ internal class MpInGameChatHud : MonoBehaviour
 			RefreshChatLog(mgr.ChatLines);
 			_lastMessageAt = Time.unscaledTime;
 		}
+		else if (MpChatRow.ResolveVersion != _seenResolveVersion)
+		{
+			RefreshChatLog(mgr.ChatLines); // a sender became known: redraw with their picture and colours
+		}
 
 		var kb = Keyboard.current;
 		if (kb != null && !_chatOpen && kb[_chatKey].wasPressedThisFrame && Time.frameCount != _closedFrame)
@@ -248,80 +252,30 @@ internal class MpInGameChatHud : MonoBehaviour
 		_logGroup.alpha = Mathf.MoveTowards(_logGroup.alpha, targetAlpha, Time.unscaledDeltaTime / LogFadeDuration);
 	}
 
-	private const float LogRowHeight = 22f;
-	private const int LogMaxMessageLines = 2;
-	private const float LogNameColumnWidth = 140f;
-	private const float LogColumnSpacing = 10f;
+	private const float LogFontSize = 17f;
+	private int _seenResolveVersion;
 
+	// Newest line at the bottom. Each row is [picture+frame] [styled name] [text], the text right after the name (#7).
 	private void RefreshChatLog(List<string> chatLines)
 	{
 		_lastChatLineCount = chatLines.Count;
+		_seenResolveVersion = MpChatRow.ResolveVersion;
 		foreach (var row in _logRows) UnityEngine.Object.Destroy(row);
 		_logRows.Clear();
 		if (chatLines.Count == 0) return;
 
 		var start = Mathf.Max(0, chatLines.Count - MaxVisibleLines);
-		var visible = chatLines.GetRange(start, chatLines.Count - start);
-		var containerWidth = ((RectTransform)_logRowsContainer).rect.width;
-		var messageColumnWidth = Mathf.Max(0, containerWidth - LogNameColumnWidth - LogColumnSpacing);
+		var containerRt = (RectTransform)_logRowsContainer;
+		var containerWidth = containerRt.rect.width;
+		var containerHeight = containerRt.rect.height;
 
 		float y = 2f;
-		for (int i = visible.Count - 1; i >= 0; i--)
+		for (int i = chatLines.Count - 1; i >= start; i--)
 		{
-			var line = visible[i];
-			var colonIdx = line.IndexOf(": ", StringComparison.Ordinal);
-			var namePart = colonIdx >= 0 ? line.Substring(0, colonIdx) : line;
-			var messagePart = colonIdx >= 0 ? line.Substring(colonIdx + 2) : "";
-
-			var rowGo = new GameObject("ChatRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
-			rowGo.transform.SetParent(_logRowsContainer, false);
-			var rowRt = (RectTransform)rowGo.transform;
-			rowRt.anchorMin = new Vector2(0, 0);
-			rowRt.anchorMax = new Vector2(1, 0);
-			rowRt.pivot = new Vector2(0.5f, 0f);
-			var hlg = rowGo.GetComponent<HorizontalLayoutGroup>();
-			hlg.childAlignment = TextAnchor.UpperLeft;
-			hlg.childControlWidth = true;
-			hlg.childControlHeight = true;
-			hlg.childForceExpandWidth = false;
-			hlg.childForceExpandHeight = true;
-			hlg.spacing = LogColumnSpacing;
-
-			var nameGo = new GameObject("Name", typeof(RectTransform), typeof(LayoutElement));
-			nameGo.transform.SetParent(rowGo.transform, false);
-			nameGo.GetComponent<LayoutElement>().preferredWidth = LogNameColumnWidth;
-			var nameTmp = nameGo.AddComponent<TextMeshProUGUI>();
-			nameTmp.fontSize = 17;
-			nameTmp.alignment = TextAlignmentOptions.TopLeft;
-			nameTmp.enableWordWrapping = false;
-			nameTmp.overflowMode = TextOverflowModes.Ellipsis;
-			nameTmp.color = Color.white;
-			nameTmp.outlineWidth = 0.18f;
-			nameTmp.outlineColor = new Color32(0, 0, 0, 255);
-			nameTmp.text = namePart;
-
-			var msgGo = new GameObject("Message", typeof(RectTransform), typeof(LayoutElement));
-			msgGo.transform.SetParent(rowGo.transform, false);
-			msgGo.GetComponent<LayoutElement>().flexibleWidth = 1f;
-			var msgTmp = msgGo.AddComponent<TextMeshProUGUI>();
-			msgTmp.fontSize = 17;
-			msgTmp.alignment = TextAlignmentOptions.TopRight;
-			msgTmp.enableWordWrapping = true;
-			msgTmp.overflowMode = TextOverflowModes.Ellipsis;
-			msgTmp.maxVisibleLines = LogMaxMessageLines;
-			msgTmp.color = Color.white;
-			msgTmp.outlineWidth = 0.18f;
-			msgTmp.outlineColor = new Color32(0, 0, 0, 255);
-			msgTmp.text = messagePart;
-
-			var neededHeight = msgTmp.GetPreferredValues(messagePart, messageColumnWidth, 0f).y;
-			var rowHeight = Mathf.Clamp(neededHeight, LogRowHeight, LogRowHeight * LogMaxMessageLines);
-
-			rowRt.anchoredPosition = new Vector2(0, y);
-			rowRt.sizeDelta = new Vector2(0, rowHeight);
-			y += rowHeight;
-
-			_logRows.Add(rowGo);
+			var row = MpChatRow.Build(_logRowsContainer, null, chatLines[i], containerWidth, LogFontSize, true, y, false);
+			if (y + row.Height > containerHeight && _logRows.Count > 0) { UnityEngine.Object.Destroy(row.gameObject); break; }
+			_logRows.Add(row.gameObject);
+			y += row.Height + 2f;
 		}
 	}
 
@@ -395,10 +349,20 @@ internal class MpPanelUI : MonoBehaviour
 	private readonly List<GameObject> _chatLogRows = new List<GameObject>();
 	private TMP_InputField _chatInputField;
 	private int _lastChatLineCount = -1;
+	private int _panelResolveVersion;
 
 	private GameObject _buttonTemplate;
 	private TMP_FontAsset _font;
+	private TMP_Text _connectLabel;
 	private float _refreshAccumulator;
+
+	// Panel geometry (#3). Content spans y -225..210 (map picker Cancel to its header), so the title and Back sit
+	// just outside that, and the panel is sized to hold them, like Skinmod's 480x500 panel with title/Back at +/-210.
+	private const float PanelWidth = 720f;
+	private const float PanelHeight = 560f; // 600 reached the screen edges at 1080p
+	private const float PanelTitleY = 245f;
+	private const float PanelCloseY = -248f; // clear of the map picker's Cancel (-195, 60 tall)
+	private const float ContentWidth = 660f;
 	private float _lobbyListPollAccumulator;
 
 	public void Build(GameObject panel, TMP_FontAsset font, GameObject settingsButtonTemplate, pauseMenuScript menu)
@@ -419,11 +383,23 @@ internal class MpPanelUI : MonoBehaviour
 			};
 		}
 
-		PanelWidgets.CreateDivider(root, new Vector2(-140, 188), 300);
+		// Like the Skinmod and Host panels: drop the Settings clone's layout group and inherited 1.2x scale, centre the
+		// title and Back, and size the panel to its content. Without this the title and Back kept the Settings
+		// screen's full-width layout while the lobby content below was placed for a ~720-wide panel (#3).
+		PauseMenuHelper.NormalizePanelLayout(panel, PanelTitleY, PanelCloseY);
+		var panelRt = panel.GetComponent<RectTransform>();
+		if (panelRt != null) panelRt.sizeDelta = new Vector2(PanelWidth, PanelHeight);
 
-		_connectDot = CreateConnectDot(root, new Vector2(300, 196), 16f);
+		PanelWidgets.CreateDivider(root, new Vector2(0, 212), ContentWidth);
 
-		_hostButton = CloneButton(root, "Host", new Vector2(238, 150), new Vector2(150, 44), "Host");
+		// Relay status: a dot plus a word, so it doesn't read as a stray square.
+		_connectDot = CreateConnectDot(root, new Vector2(-ContentWidth / 2f + 8f, 172), 14f);
+		_connectLabel = PanelWidgets.CreateLabel(root, _font, new Vector2(-ContentWidth / 2f + 110f, 172), new Vector2(180, 26), "Offline");
+		_connectLabel.fontSize = 18;
+		_connectLabel.alignment = TextAlignmentOptions.MidlineLeft;
+		_connectLabel.color = new Color(1f, 1f, 1f, 0.65f);
+
+		_hostButton = CloneButton(root, "Host", new Vector2(ContentWidth / 2f - 75f, 172), new Vector2(150, 44), "Host", background: true);
 		_hostButton.GetComponent<Button>().onClick.AddListener(OnHostButtonClicked);
 
 		BuildListBox(root);
@@ -507,16 +483,17 @@ internal class MpPanelUI : MonoBehaviour
 		_listBox = PanelWidgets.CreateContainer(root, "LobbyListBox", Vector2.zero).gameObject;
 		var boxRt = (RectTransform)_listBox.transform;
 		boxRt.anchoredPosition = new Vector2(0, -40);
-		boxRt.sizeDelta = new Vector2(640, 320);
+		boxRt.sizeDelta = new Vector2(ContentWidth, 320);
 		var boxImg = _listBox.AddComponent<Image>();
 		ApplyRoundedBoxStyle(boxImg, Color.white);
 
-		var header = PanelWidgets.CreateLabel(_listBox.transform, _font, new Vector2(-160, 140), new Vector2(300, 26), "Open lobbies");
+		// Header row inside the frame, clear of its border (it sat on the border at y 140 of a 320-tall box).
+		var header = PanelWidgets.CreateLabel(_listBox.transform, _font, new Vector2(-ContentWidth / 2f + 170f, 124), new Vector2(300, 26), "Open lobbies");
 		header.fontSize = 20;
 		header.color = new Color(1f, 1f, 1f, 0.65f);
 		header.alignment = TextAlignmentOptions.MidlineLeft;
 
-		var refreshGo = CloneButton(_listBox.transform, "Refresh", new Vector2(235, 140), new Vector2(130, 32), "Refresh");
+		var refreshGo = CloneButton(_listBox.transform, "Refresh", new Vector2(ContentWidth / 2f - 85f, 124), new Vector2(130, 32), "Refresh", background: true);
 		_refreshButton = refreshGo;
 		var refreshLabel = refreshGo.transform.Find("Text (TMP)")?.GetComponent<TMP_Text>();
 		if (refreshLabel != null) refreshLabel.fontSize = 18f;
@@ -751,6 +728,13 @@ internal class MpPanelUI : MonoBehaviour
 			_connectDot.color = connected
 				? new Color(0.27f, 0.80f, 0.35f)
 				: new Color(0.86f, 0.28f, 0.28f);
+		if (_connectLabel != null)
+		{
+			string status = connected ? "Online" : "Offline";
+			if (_connectLabel.text != status) _connectLabel.text = status;
+			_connectLabel.gameObject.SetActive(browseView);
+			_connectDot.gameObject.SetActive(browseView);
+		}
 		_hostButton.SetActive(browseView);
 		_mapPickerSection.SetActive(_showingMapPicker);
 		_listBox.SetActive(browseView);
@@ -784,26 +768,11 @@ internal class MpPanelUI : MonoBehaviour
 		_playersLabel.text = sb.ToString();
 	}
 
-	private TMP_Text _chatMeasurer;
-
-	private float MeasureChatLineHeight(string text, float width)
-	{
-		if (_chatMeasurer == null)
-		{
-			var go = PanelWidgets.CreateContainer(_chatBox.transform, "ChatMeasurer", Vector2.zero).gameObject;
-			_chatMeasurer = go.AddComponent<TextMeshProUGUI>();
-			_chatMeasurer.font = _font;
-			_chatMeasurer.fontSize = 18;
-			_chatMeasurer.enableWordWrapping = true;
-			go.SetActive(false);
-		}
-		return _chatMeasurer.GetPreferredValues(text, width, 0f).y;
-	}
-
 	private void RefreshChatLog(List<string> chatLines)
 	{
-		if (chatLines.Count == _lastChatLineCount) return;
+		if (chatLines.Count == _lastChatLineCount && MpChatRow.ResolveVersion == _panelResolveVersion) return;
 		_lastChatLineCount = chatLines.Count;
+		_panelResolveVersion = MpChatRow.ResolveVersion;
 
 		foreach (var row in _chatLogRows) Object.Destroy(row);
 		_chatLogRows.Clear();
@@ -812,38 +781,23 @@ internal class MpPanelUI : MonoBehaviour
 		const float containerWidth = 560f;
 		const float containerHeight = 178f;
 
-		var kept = new List<(string line, float height)>();
+		// Newest first until the box is full, then laid out oldest at the top. Same rows as the in-game chat box (#7).
+		var rows = new List<MpChatRow>();
 		float used = 0f;
 		for (int i = chatLines.Count - 1; i >= 0; i--)
 		{
-			var line = chatLines[i];
-			var height = MeasureChatLineHeight(line, containerWidth);
-			if (used + height > containerHeight && kept.Count > 0) break;
-			kept.Insert(0, (line, height));
-			used += height;
+			var row = MpChatRow.Build(_chatLogContainer, _font, chatLines[i], containerWidth, 18f, false, 0f, true);
+			if (used + row.Height > containerHeight && rows.Count > 0) { Object.Destroy(row.gameObject); break; }
+			rows.Insert(0, row);
+			used += row.Height + 2f;
 		}
 
 		float y = 0f;
-		foreach (var (line, height) in kept)
+		foreach (var row in rows)
 		{
-			var rowGo = PanelWidgets.CreateContainer(_chatLogContainer, "ChatLine", Vector2.zero).gameObject;
-			var rowRt = (RectTransform)rowGo.transform;
-			rowRt.anchorMin = new Vector2(0, 1);
-			rowRt.anchorMax = new Vector2(1, 1);
-			rowRt.pivot = new Vector2(0.5f, 1f);
-			rowRt.anchoredPosition = new Vector2(0, -y);
-			rowRt.sizeDelta = new Vector2(0, height);
-
-			var tmp = rowGo.AddComponent<TextMeshProUGUI>();
-			tmp.font = _font;
-			tmp.fontSize = 18;
-			tmp.alignment = TextAlignmentOptions.TopLeft;
-			tmp.enableWordWrapping = true;
-			tmp.color = new Color(1f, 1f, 1f, 0.9f);
-			tmp.text = line;
-
-			y += height;
-			_chatLogRows.Add(rowGo);
+			((RectTransform)row.transform).anchoredPosition = new Vector2(0, -y);
+			y += row.Height + 2f;
+			_chatLogRows.Add(row.gameObject);
 		}
 	}
 
@@ -1011,10 +965,11 @@ internal class MpPanelUI : MonoBehaviour
 
 	// Buttons are built with PanelWidgets so the DOTnet panel matches the other
 	// new Mods-menu panels (Skinmod, Host Panel) instead of the game's own style.
-	private GameObject CloneButton(Transform parent, string name, Vector2 anchoredPos, Vector2 size, string labelOverride = null)
+	private GameObject CloneButton(Transform parent, string name, Vector2 anchoredPos, Vector2 size, string labelOverride = null, bool background = false)
 	{
+		// background: a framed button (Host, Refresh) like Skinmod's Prev/Next, instead of bare text.
 		var go = PanelWidgets.CreateButton(parent, _font, name, anchoredPos, size, labelOverride ?? name,
-			22f, new Color(1f, 0.55f, 0.15f, 1f), TextAlignmentOptions.Center, false);
+			22f, new Color(1f, 0.55f, 0.15f, 1f), TextAlignmentOptions.Center, background);
 		var label = go.transform.Find("Text (TMP)")?.GetComponent<TMP_Text>();
 		if (label != null)
 		{

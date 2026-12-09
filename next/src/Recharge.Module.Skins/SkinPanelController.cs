@@ -97,7 +97,7 @@ namespace Recharge.Module.Skins
                 return;
             }
 
-            string key = (_controller == null ? "?" : _controller.CurrentIndex.ToString()) + "/" + _page;
+            string key = (_controller == null ? "?" : _controller.CurrentIndex + "/" + _controller.ListVersion) + "/" + _page;
             if (key != _lastKey) Refresh();
         }
 
@@ -196,7 +196,7 @@ namespace Recharge.Module.Skins
                 PanelWidgets.FitLabel(label);
             }
 
-            _lastKey = _controller.CurrentIndex + "/" + _page;
+            _lastKey = _controller.CurrentIndex + "/" + _controller.ListVersion + "/" + _page;
         }
 
         private void OnSkinRowClicked(int slot)

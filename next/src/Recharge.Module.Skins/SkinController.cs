@@ -93,8 +93,23 @@ namespace Recharge.Module.Skins
         public string CurrentFolder => _currentIndex >= 0 && _currentIndex < _skins.Count ? _skins[_currentIndex].folderName : null;
         public string CurrentDisplayName => CurrentFolder == null ? "Vanilla" : DisplayName(CurrentFolder);
 
-        /// <summary>True when the named skin folder is present locally.</summary>
-        public bool HasSkin(string folder) => !string.IsNullOrEmpty(folder) && _skins.FindIndex(s => s.folderName == folder) >= 0;
+        /// <summary>
+        /// True when the named skin folder is present locally. A miss rescans the skins folder (at most every
+        /// <see cref="MissRescanSeconds"/>): a peer's skin added to the skins folder while the game runs (the app refuses installs then, so by hand) stayed invisible on
+        /// their ghost until the Skinmod panel happened to be opened, the only other place a rescan ran (#5).
+        /// </summary>
+        public bool HasSkin(string folder)
+        {
+            if (string.IsNullOrEmpty(folder)) return false;
+            if (_skins.FindIndex(s => s.folderName == folder) >= 0) return true;
+            if (_skinsDir == null || Time.unscaledTime < _nextMissRescan) return false;
+            _nextMissRescan = Time.unscaledTime + MissRescanSeconds;
+            Rescan();
+            return _skins.FindIndex(s => s.folderName == folder) >= 0;
+        }
+
+        private const float MissRescanSeconds = 5f;
+        private float _nextMissRescan;
 
         /// <summary>
         /// Maps a vanilla animation frame into another player's skin so the
@@ -160,24 +175,31 @@ namespace Recharge.Module.Skins
             var current = _currentIndex >= 0 && _currentIndex < _skins.Count ? _skins[_currentIndex].folderName : null;
             LoadSkinsFromDisk();
             _currentIndex = current == null ? -1 : _skins.FindIndex(s => s.folderName == current);
+            ListVersion++;
         }
+
+        /// <summary>Bumped on every rescan: the panel's rows are list indices, so it redraws when the list may have shifted.</summary>
+        public int ListVersion { get; private set; }
 
         private void LoadSkinsFromDisk()
         {
-            var previous = _skins.ToDictionary(s => s.folderName);
-            _skins.Clear();
-            _displayNames.Clear();
+            // List first: a failed read (folder briefly locked) keeps the loaded skins and the current selection
+            // instead of dropping the player to vanilla. HasSkin rescans while a peer's skin is missing, so
+            // problems are logged once per folder/file, not on every rescan.
             List<SkinFolder> folders;
             try
             {
-                folders = SkinFiles.List(_skinsDir,
-                    skipped => _host.LogWarning($"[CustomSkins] '{skipped}' has no image file (png/jpg/jpeg/kra/ora) in it - skipping"));
+                folders = SkinFiles.List(_skinsDir, skipped => LogOnce(skipped,
+                    () => _host.LogWarning($"[CustomSkins] '{skipped}' has no image file (png/jpg/jpeg/kra/ora) in it - skipping")));
             }
             catch (System.Exception e)
             {
                 _host.LogError("[CustomSkins] couldn't read skins folder: " + e);
                 return;
             }
+            var previous = _skins.ToDictionary(s => s.folderName);
+            _skins.Clear();
+            _displayNames.Clear();
 
             foreach (var skin in folders)
             {
@@ -194,10 +216,13 @@ namespace Recharge.Module.Skins
                 }
                 catch (System.Exception e)
                 {
-                    _host.LogError($"[CustomSkins] couldn't load '{skin.ImagePath}': {e}");
+                    LogOnce(skin.ImagePath, () => _host.LogError($"[CustomSkins] couldn't load '{skin.ImagePath}': {e}"));
                 }
             }
         }
+
+        private readonly HashSet<string> _loggedSkinProblems = new HashSet<string>();
+        private void LogOnce(string key, System.Action log) { if (_loggedSkinProblems.Add(key)) log(); }
 
         private string DisplayName(string folderName) =>
             _displayNames.TryGetValue(folderName, out var name) ? name : folderName;

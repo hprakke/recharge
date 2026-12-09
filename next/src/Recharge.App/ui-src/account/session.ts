@@ -70,13 +70,40 @@ export async function signIn(username: string, password: string): Promise<Me> {
   const me = asMe(await call<unknown>('account.login', { username, password }));
   if (!me) throw new Error('The hub did not recognise that account.');
   set(me);
+  recheckSoon();
   return me;
+}
+
+const RECHECK_MS = 2500;
+
+/**
+ * The login reply's profile can be incomplete: the app falls back to a bare { username, admin } when its follow-up
+ * /api/me fails, and a fresh login was seen with avatar_url null that a later /api/me filled in (#7). Ask once more a
+ * moment later so the picture (and everything fed from the session, like the game identity) arrives without a restart.
+ */
+function recheckSoon(): void {
+  setTimeout(() => { void recheckProfile(); }, RECHECK_MS);
+}
+
+/**
+ * Re-read the signed-in profile in the background. Unlike refreshSession it only ever adopts a full profile for the
+ * same user: a failed or partial reply (hub down, a bare { username, admin } fallback) changes nothing, so a hiccup
+ * can't sign the user out or strip their picture from the game.
+ */
+export async function recheckProfile(): Promise<void> {
+  const before = current;
+  if (!before) return;
+  let me: Me | null;
+  try { me = asMe(await call<unknown>('account.me', {})); } catch { return; }
+  if (!me || !('avatar_url' in me) || current !== before || me.username !== before.username) return;
+  set(me);
 }
 
 export async function signUp(username: string, password: string): Promise<Me> {
   const me = asMe(await call<unknown>('account.register', { username, password }));
   if (!me) throw new Error('The hub did not accept that account.');
   set(me);
+  recheckSoon();
   return me;
 }
 

@@ -7,7 +7,8 @@ evidence.ps1 - keep a backlog item's evidence readable.
       Adds the caption strip (as game.ps1 shot does) to an existing image; out may equal in.
   powershell -ExecutionPolicy Bypass -File tools/evidence.ps1 check .backlog/items/<n>-<slug>
       Compares evidence/ with its index (evidence/README.md): files the index doesn't mention, and index entries with
-      no file. Every file in evidence/ should be in the index; ad-hoc shots belong in .run-app/.
+      no file. Every file in evidence/ should be in the index (a listed folder, e.g. `snapshots/smoke/`, covers the
+      files under it); ad-hoc shots belong in .run-app/.
 
 Conventions (see the test-cases skill): file = <test id>-<before|after|pair>-<what>.<ext>, e.g.
 3.2-after-dotnet-panel.png; game shots captioned "<test id> BEFORE|AFTER | where | what to see".
@@ -81,7 +82,13 @@ switch ($Cmd) {
     $files = Get-ChildItem $ev -File -Recurse | Where-Object { $_.Name -ne 'README.md' } |
       ForEach-Object { $_.FullName.Substring((Resolve-Path $ev).Path.Length + 1).Replace('\', '/') }
     $bad = 0
-    foreach ($f in $files) { if (-not $text.Contains($f)) { Write-Host "not in index: $f"; $bad++ } }
+    foreach ($f in $files) {
+      # A listed folder (`snapshots/smoke/`) covers every file under it (ui-snapshot writes whole folders).
+      $covered = $text.Contains($f)
+      $dir = $f
+      while (-not $covered -and $dir.Contains('/')) { $dir = $dir.Substring(0, $dir.LastIndexOf('/')); $covered = $text.Contains($dir + '/') }
+      if (-not $covered) { Write-Host "not in index: $f"; $bad++ }
+    }
     foreach ($m in [regex]::Matches($text, '`([^`]+\.(png|txt|log|md|json))`')) {
       $ref = $m.Groups[1].Value
       if ($ref -notmatch '[/\\]\.\.' -and -not (Test-Path (Join-Path $ev $ref)) -and $ref -notmatch '^\.\.?/|^\.backlog|^\.run-app') { Write-Host "no file for: $ref"; $bad++ }

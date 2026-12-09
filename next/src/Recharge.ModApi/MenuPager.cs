@@ -17,6 +17,7 @@ namespace Recharge.ModApi
         private sealed class Runtime : MonoBehaviour
         {
             private const float Margin = 10f;
+            private const float LinkGap = 24f; // frame sprites draw past their rects; Margin alone left the borders touching
             private const float MainBottomMargin = 24f;
             private const float Padding = 8f;
             private const int RowsPerPage = 6;
@@ -24,6 +25,8 @@ namespace Recharge.ModApi
             private const float DividerInsetFraction = 0.08f;
 
             private readonly Vector3[] _corners = new Vector3[4];
+            // The game's corner link buttons (the Discord button): the side panel narrows to stay clear of them (#3).
+            private RectTransform[] _linkButtons;
             private readonly Button[] _rows = new Button[RowsPerPage];
             private readonly RectTransform[] _listDividers = new RectTransform[RowsPerPage];
             private readonly string[] _fitText = new string[RowsPerPage + 1];
@@ -489,6 +492,35 @@ namespace Recharge.ModApi
                 if (_panel != null && _panel.gameObject.activeInHierarchy) Layout();
             }
 
+            /// <summary>
+            /// Narrows the panel (top-left at x, y) so it ends before any of the game's link buttons it would cover.
+            /// In the pause menu the main frame is centred, so the docked side panel reached the bottom-right corner
+            /// and covered the Discord button. Keeps the minimum width when there is no room to narrow.
+            /// </summary>
+            private float AvoidLinkButtons(float x, float y, float width, float height)
+            {
+                // Include inactive buttons (the pause menu may not have shown them yet) and look again once any
+                // cached one is gone (scene change); activeInHierarchy below decides which ones count right now.
+                if (_linkButtons == null || System.Array.Exists(_linkButtons, l => l == null))
+                {
+                    var found = UnityEngine.Object.FindObjectsByType<LinkOpener>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                    _linkButtons = new RectTransform[found.Length];
+                    for (int i = 0; i < found.Length; i++) _linkButtons[i] = found[i].transform as RectTransform;
+                }
+                foreach (var link in _linkButtons)
+                {
+                    if (link == null || !link.gameObject.activeInHierarchy) continue;
+                    link.GetWorldCorners(_corners);
+                    var min = _canvas.InverseTransformPoint(_corners[0]);
+                    var max = _canvas.InverseTransformPoint(_corners[2]);
+                    bool overlapsY = min.y < y && max.y > y - height;
+                    bool overlapsX = min.x < x + width && max.x > x;
+                    if (!overlapsY || !overlapsX || min.x <= x) continue;
+                    width = Mathf.Max(176f, Mathf.Min(width, min.x - LinkGap - x));
+                }
+                return width;
+            }
+
             private void Layout()
             {
                 Rect area = _canvas.rect;
@@ -510,6 +542,7 @@ namespace Recharge.ModApi
                 if (available >= Mathf.Min(width, 176f)) width = Mathf.Min(width, available);
                 float x = Mathf.Clamp(right, area.xMin + Margin, area.xMax - Margin - width);
                 float y = Mathf.Clamp(topRight.y, area.yMin + Margin + height, area.yMax - Margin);
+                width = AvoidLinkButtons(x, y, width, height);
                 _panel.anchoredPosition = new Vector2(x, y);
                 _panel.sizeDelta = new Vector2(width, height);
 
