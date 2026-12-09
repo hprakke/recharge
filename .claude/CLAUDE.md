@@ -67,7 +67,7 @@ Every fix/feature follows the `test-cases` skill: test table first, a regression
 after**, `tools/ui-snapshot.mjs --item <#>` before/after diff (visual + navigation + behaviour, judged together — it's a game; media masked and hub data replayed so live content isn't a false change), and the
 `smoke-test` checklist (`docs/smoke-test.md`) before a PR. PRs use `.github/pull_request_template.md`.
 
-- `next/` tests live in root `tests/` (never inside `next/`): `dotnet test tests/dotnet/Recharge.Tests` (xUnit, game-independent projects only) and `node next/tools/build-ui.mjs && node --test tests/ui/` (imports the built `ui/`).
+- `next/` tests live in root `tests/` (never inside `next/`): `dotnet test tests/dotnet/Recharge.Tests` (xUnit, game-independent projects only) and `node next/tools/build-ui.mjs && node --test tests/ui/` (imports the built `ui/`). Harness hooks: `node --test tests/hooks/`.
 - Legacy `app/tests/*.test.mjs`: standalone Node scripts for the old `app/src` UI and old Amplifier (`node app/tests/<name>.test.mjs`).
 - Launcher: `cargo test --manifest-path launcher/Cargo.toml`, `launcher/tests/integration.sh`.
 - Unity/in-game behaviour can't be unit-tested: scripted `verify-in-game` steps with screenshot + log evidence; each in-game fix adds a smoke flow.
