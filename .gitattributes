@@ -1,1 +1,3 @@
 installer/bootstrap/install.sh text eol=lf
+tools/stage-loader.sh text eol=lf
+tools/run-app.sh text eol=lf

@@ -19,6 +19,7 @@ public static class GameWin32 {
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
     [DllImport("user32.dll")] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+    [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
     public struct RECT { public int Left, Top, Right, Bottom; }
 
@@ -38,7 +39,8 @@ public static class GameWin32 {
     public const uint SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1;
 
     public static IntPtr FindGameWindow() {
-        return FindWindow(null, "IGTAPsnfDemo");
+        IntPtr h = FindWindow(null, "IGTAPfullGame");      // full game (Steam)
+        return h != IntPtr.Zero ? h : FindWindow(null, "IGTAPsnfDemo");  // demo build
     }
 
     public static Bitmap Capture(IntPtr hWnd) {
@@ -68,8 +70,10 @@ public static class GameWin32 {
     }
 
     public static void HoldKey(ushort vk, int holdMs) {
-        var down = new INPUT { type = INPUT_KEYBOARD, u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk } } };
-        var up = new INPUT { type = INPUT_KEYBOARD, u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, dwFlags = KEYEVENTF_KEYUP } } };
+        // Unity's Input System reads raw input by scan code: a key sent with wScan = 0 never reaches it (clicks do).
+        var scan = (ushort)MapVirtualKey(vk, 0); // MAPVK_VK_TO_VSC
+        var down = new INPUT { type = INPUT_KEYBOARD, u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, wScan = scan } } };
+        var up = new INPUT { type = INPUT_KEYBOARD, u = new INPUTUNION { ki = new KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = KEYEVENTF_KEYUP } } };
         SendInput(1, new[] { down }, Marshal.SizeOf(typeof(INPUT)));
         System.Threading.Thread.Sleep(holdMs);
         SendInput(1, new[] { up }, Marshal.SizeOf(typeof(INPUT)));
@@ -89,12 +93,35 @@ function Show-GameWindowTopmost {
     [GameWin32]::SetWindowPos($h, [GameWin32]::HWND_TOPMOST, 0, 0, 0, 0, [GameWin32]::SWP_NOMOVE -bor [GameWin32]::SWP_NOSIZE) | Out-Null
 }
 
-function Save-GameScreenshot([string]$Path) {
+# Caption (optional): burned into a dark strip above the shot, so the picture says what it shows on its own,
+# e.g. "3.2 AFTER | Main menu > Mods > DOTnet | panel fits, 40 px clear top and bottom".
+function Save-GameScreenshot([string]$Path, [string]$Caption) {
     $h = Get-GameWindow
     $bmp = [GameWin32]::Capture($h)
+    $dir = Split-Path -Parent $Path
+    if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+    if ($Caption) { $bmp = Add-ImageCaption $bmp $Caption }
     $bmp.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
     Write-Host "Saved screenshot to $Path"
+}
+
+# Returns a new bitmap: a 64 px strip with the caption, then the image. Disposes the input.
+function Add-ImageCaption([System.Drawing.Bitmap]$Bmp, [string]$Caption) {
+    $strip = 64
+    $out = New-Object System.Drawing.Bitmap $Bmp.Width, ($Bmp.Height + $strip)
+    $g = [System.Drawing.Graphics]::FromImage($out)
+    $g.Clear([System.Drawing.Color]::FromArgb(255, 20, 20, 24))
+    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+    $font = New-Object System.Drawing.Font 'Segoe UI', 22, ([System.Drawing.FontStyle]::Bold), ([System.Drawing.GraphicsUnit]::Pixel)
+    $color = if ($Caption -match 'BEFORE') { [System.Drawing.Color]::FromArgb(255, 255, 140, 90) }
+             elseif ($Caption -match 'AFTER') { [System.Drawing.Color]::FromArgb(255, 120, 230, 140) }
+             else { [System.Drawing.Color]::White }
+    $brush = New-Object System.Drawing.SolidBrush $color
+    $g.DrawString($Caption, $font, $brush, 16, 16)
+    $g.DrawImage($Bmp, 0, $strip, $Bmp.Width, $Bmp.Height)
+    $font.Dispose(); $brush.Dispose(); $g.Dispose(); $Bmp.Dispose()
+    return $out
 }
 
 function Get-GameWindowRect {
