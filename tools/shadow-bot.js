@@ -31,7 +31,8 @@ const [HOST = 'codecade.co.za', PORT = '443', LOBBY_NAME = 'Shadow Bot', BOT_NAM
 const SKIN = (flags.find((f) => f.startsWith('--skin=')) || '').slice('--skin='.length);
 const COPY_AVATAR = flags.includes('--copy-avatar');
 const flag = (name) => (flags.find((f) => f.startsWith(`--${name}=`)) || '').slice(name.length + 3);
-const AVATAR = flag('avatar');
+// Git Bash rewrites a bare /api/.. argument into a Windows path (C:/Program Files/Git/api/..); keep the /api/.. part.
+const AVATAR = ((a) => (a.includes('/api/') ? a.slice(a.indexOf('/api/')) : a))(flag('avatar'));
 const GRADIENT = flag('gradient');
 const CHAT = flag('chat');
 const FRAME = flag('frame');
