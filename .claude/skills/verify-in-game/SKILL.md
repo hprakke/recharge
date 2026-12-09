@@ -20,13 +20,15 @@ open an AskUserQuestion dialog while the game is running.
      naming the action. It patches `Assembly-CSharp.dll` in their game (original kept as
      `Assembly-CSharp.dll.recharge-original`). Game must be closed: check `window.recharge.call('game.running')`.
      Then `window.recharge.call('loader.install' | 'loader.repair' | 'loader.uninstall')` and re-check `loader.status`.
-   - Testing a loader change: run the `stage-loader` skill, relaunch the app (it ships the staged DLLs), then — after
-     asking — **repair** so the game gets the new DLLs.
+   - Testing a loader change: run the `stage-loader` skill, relaunch the app **with a build** (`tools/run-app.ps1`,
+     not `-NoBuild`: the app copies `loader/*.dll` into its bin at build time, so a `-NoBuild` relaunch repairs with the
+     old DLLs and `loader.status` reports "ModApi differs"), then — after asking — **repair** so the game gets the new DLLs.
 2. **Launch the game:** `node tools/devtools.js eval "window.recharge.call('game.launch', {modded: true})"`, then
    `powershell -ExecutionPolicy Bypass -File tools/game.ps1 wait`.
    - Map playtest: `window.recharge.call('game.testMap', {folder: '<map folder>'})` instead.
 3. **Look:** wait ~10 s after `wait` (the first window is a black 320×240 splash), then
-   `tools/game.ps1 shot .backlog/items/<#>-<slug>/evidence/game-<step>.png`
+   `tools/game.ps1 shot .backlog/items/<#>-<slug>/evidence/<test id>-<before|after>-<what>.png "<test id> AFTER | where | what to see"`
+   (naming, captions, pairs and the index: test-cases skill, Evidence)
    (ad-hoc: `.run-app/`) and Read the PNG (expect 1920×1080; main menu shows **Mods >**).
    Loader/mod output: `tools/game.ps1 log 60 Recharge` (prefixes `[Recharge]`, `[RechargeMaps]`, `[Recharge:<modId>]`;
    healthy start logs `Loaded built-in 'Navigator' / 'Skinmod' / 'DOTnet'`); errors: `tools/game.ps1 log 80 Exception`
@@ -34,6 +36,22 @@ open an AskUserQuestion dialog while the game is running.
    `game.state` → `running: true` once linked.
 4. **Act:** `tools/game.ps1 key 0x1B` (Esc = pause menu, where mod menus live), `tools/game.ps1 click <x 0-1> <y 0-1>`.
    Screenshot after each action to confirm where you are; game state is in `window.recharge.call('game.state')`.
+   Menus: a click highlights an entry; Enter (`key 0x0D`) selects it. Pause → Mods: click Mods only (Enter after the
+   click opens the first mod). Into the world: Start Game → Base Game → a save, each click + Enter.
 5. **Close:** `node tools/devtools.js eval "window.recharge.call('game.close')"`, then `tools/run-app.ps1 -Stop`.
+
+**Multiplayer (DOTnet) without a second player or the live relay:**
+- Relay on this machine: `dotnet build next/src/Recharge.Relay -c Release`, then run
+  `dotnet next/src/Recharge.Relay/bin/Release/net10.0/Recharge.Relay.dll` in the background (port 7777).
+- Bot: `node tools/shadow-bot.js 127.0.0.1 7777 "Test Lobby" Shadow 1 "" [--skin=<folder>] [--copy-avatar]` hosts
+  lobby #1 and copies the first joiner 1 s behind (movement, dash/jump indicators, ready + all abilities for co-op).
+  `--skin` wears a skin folder; `--copy-avatar` shows the joiner's profile picture on the bot (the game fetches it
+  from the hub: a live read, ask first). Look flags: `--avatar=/api/avatars/..` (in Git Bash run with
+  `MSYS_NO_PATHCONV=1`; the bot also strips a mangled `C:/Program Files/Git` prefix), `--gradient=#a,#b`, `--chat=<text>`
+  (said on join), `--frame=<id>[:#c1,#c2]`, `--shape=hex`, `--fx=shimmer+pulse` (frame/shape/fx use the built app UI:
+  run `node next/tools/build-ui.mjs` first). More players: `tools/stress-lobby.js`.
+- Join from the game: `window.recharge.call('game.intent', {kind: 'lobby.join', args: {lobbyId: 1, relay: '127.0.0.1:7777'}})`;
+  host instead: `{kind: 'lobby.host', args: {name: 'Test', relay: '127.0.0.1:7777'}}`. Never Host from the in-game
+  menu in a test: that announces a lobby on the live relay.
 
 Report step by step with screenshots: what you expected, what the game showed, the relevant log lines.

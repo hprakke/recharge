@@ -2,7 +2,8 @@
 game.ps1 - command-line wrapper over game-input.ps1 for checking things in the running IGTAP window, plus its log.
 
   powershell -ExecutionPolicy Bypass -File tools/game.ps1 wait [seconds]          # until the game window exists (default 90)
-  powershell -ExecutionPolicy Bypass -File tools/game.ps1 shot .run-app/game.png  # screenshot the game window
+  powershell -ExecutionPolicy Bypass -File tools/game.ps1 shot .run-app/game.png ["caption"]  # screenshot the game window
+      (evidence: name it <test id>-<before|after>-<what>.png and caption it "<test id> BEFORE|AFTER | where | what to see")
   powershell -ExecutionPolicy Bypass -File tools/game.ps1 key 0x1B [holdMs]       # press a virtual-key code (0x1B = Esc)
   powershell -ExecutionPolicy Bypass -File tools/game.ps1 click 0.5 0.4           # click at fractions of the window
   powershell -ExecutionPolicy Bypass -File tools/game.ps1 log [lines] [filter]    # tail Player.log (filter e.g. Recharge)
@@ -27,7 +28,7 @@ switch ($Cmd) {
     }
     throw "no game window after $secs s"
   }
-  'shot'  { if (-not $A) { throw 'shot <path.png>' }; Save-GameScreenshot ([IO.Path]::GetFullPath($A)) }
+  'shot'  { if (-not $A) { throw 'shot <path.png> [caption]' }; Save-GameScreenshot ([IO.Path]::GetFullPath($A)) $B }
   'key'   { Show-GameWindowTopmost; Start-Sleep -Milliseconds 150
             if ($B) { Send-GameKeyHold ([Convert]::ToInt32($A, 16)) ([int]$B) } else { Send-GameKey ([Convert]::ToInt32($A, 16)) }
             Write-Host "key $A sent" }

@@ -13,6 +13,12 @@ Bugs
 - [ ] 6. Fix DOTnet loading wrong ability indicators
 - [ ] 7. Fix profile pictures not showing in DOTnet (next to player name)
 
+Have profile picture appear above player, with it and name gradient appearing in chat box
+Make an allblack skin forced to players with missingskin
+Make the profile picture support the profile frames from recharge
+Make the gradient name support the animations and glints to the gradient from recharge
+all should function the same above the player and in the chatbox at the same time
+
 Features
 - [ ] 28. Custom DOTnet invites
 - [ ] 37. Hide and seek / tag game modes in DOTnet

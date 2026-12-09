@@ -41,7 +41,7 @@ Either OS can build both platforms. To run the Linux build from Windows, use WSL
 
 | OS | Command | What you get |
 |---|---|---|
-| Windows | `powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 [-Route '#/settings']`, then `node tools/devtools.js eval|click|screenshot` | live app with remote debugging (port 9222) |
+| Windows | `powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 [-Route '#/settings']`, then `node tools/devtools.js eval|click|screenshot` | live app with remote debugging (port 9222), off-screen unless `-Visible` |
 | Linux | `bash tools/run-app.sh shot out.png --route '#/settings' [--js '...']` | one-shot snapshot (+ `document.title` from the JS) |
 | Linux | `bash tools/run-app.sh open` | app with the WebKit inspector |
 

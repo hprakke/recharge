@@ -67,10 +67,10 @@ Every fix/feature follows the `test-cases` skill: test table first, a regression
 after**, `tools/ui-snapshot.mjs --item <#>` before/after diff (visual + navigation + behaviour, judged together — it's a game; media masked and hub data replayed so live content isn't a false change), and the
 `smoke-test` checklist (`docs/smoke-test.md`) before a PR. PRs use `.github/pull_request_template.md`.
 
-- `next/` tests live in root `tests/` (never inside `next/`): `dotnet test tests/dotnet/Recharge.Tests` (xUnit, game-independent projects only) and `node next/tools/build-ui.mjs && node --test tests/ui/` (imports the built `ui/`).
+- `next/` tests live in root `tests/` (never inside `next/`): `dotnet test tests/dotnet/Recharge.Tests` (xUnit, game-independent projects only) and `node next/tools/build-ui.mjs && node --test tests/ui/` (imports the built `ui/`). Harness hooks: `node --test tests/hooks/`.
 - Legacy `app/tests/*.test.mjs`: standalone Node scripts for the old `app/src` UI and old Amplifier (`node app/tests/<name>.test.mjs`).
 - Launcher: `cargo test --manifest-path launcher/Cargo.toml`, `launcher/tests/integration.sh`.
 - Unity/in-game behaviour can't be unit-tested: scripted `verify-in-game` steps with screenshot + log evidence; each in-game fix adds a smoke flow.
 - CI only builds/publishes (`.github/workflows/update-hub.yml`); it runs no tests (proposal in `docs/dev-workflow.md`).
 
-In-game checks (Windows): `tools/game.ps1` (wait/shot/key/click/log, wraps `tools/game-input.ps1`; ad-hoc output in `.run-app/`, item evidence in `.backlog/items/<#>-<slug>/evidence/`, both gitignored) — see the `verify-in-game` skill.
+In-game checks (Windows): `tools/game.ps1` (wait/shot/key/click/log, wraps `tools/game-input.ps1`; ad-hoc output in `.run-app/`, item evidence in `.backlog/items/<#>-<slug>/evidence/`, both gitignored) — see the `verify-in-game` skill. Evidence files are named `<test id>-<before|after|pair>-<what>`, captioned, paired and indexed in `evidence/README.md` (`tools/evidence.ps1`; test-cases skill). Multiplayer without a second player: local relay + `tools/shadow-bot.js` (verify-in-game skill).

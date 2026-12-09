@@ -7,6 +7,10 @@ can inspect, click and screenshot it without touching the mouse/keyboard.
   powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 -RealData          # use your real Recharge data (account, library, settings)
   powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 -NoBuild           # relaunch the last build
   powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 -Stop              # close the instance this script started
+  powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 -Visible           # show the window on screen (default: off-screen)
+
+By default the window is moved off-screen without taking focus (headless-style), so tests never take over the screen;
+devtools.js / ui-snapshot.mjs drive it over CDP. Occlusion throttling is turned off so it keeps rendering off-screen.
 
 Then: node tools/devtools.js screenshot .run-app/shot.png | eval "<js>" | click "<css selector>"
 
@@ -18,6 +22,7 @@ param(
   [switch]$RealData,
   [switch]$NoBuild,
   [switch]$Stop,
+  [switch]$Visible,
   [int]$Port = 9222,
   [int]$TimeoutSec = 60
 )
@@ -49,7 +54,10 @@ if (-not $NoBuild) {
 $exe = Join-Path $proj 'bin/Debug/net10.0/win-x64/Recharge.App.exe'
 if (-not (Test-Path $exe)) { throw "no build at $exe (run without -NoBuild)" }
 
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
+$browserArgs = "--remote-debugging-port=$Port"
+# Off-screen windows count as occluded and Chromium stops painting them; keep rendering so screenshots work.
+if (-not $Visible) { $browserArgs += ' --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding' }
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $browserArgs
 $env:RECHARGE_NO_UPDATE = '1'
 if (-not $RealData) {
   $env:RECHARGE_NEXT_DATA = Join-Path $work 'data'
@@ -71,6 +79,18 @@ for ($i = 0; $i -lt 40 -and -not $proc; $i++) {
 if (-not $proc) { throw "app did not start; see $errLog" }
 $proc.Id | Set-Content $pidFile
 
+if (-not $Visible) {
+  Add-Type -Namespace RunApp -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
+'@
+  # Move the window off-screen as soon as it exists: NOSIZE|NOZORDER|NOACTIVATE, so focus stays where it was.
+  for ($i = 0; $i -lt 200; $i++) {
+    $proc.Refresh()
+    if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { [RunApp.Win]::SetWindowPos($proc.MainWindowHandle, [IntPtr]::Zero, -32000, -32000, 0, 0, 0x0001 -bor 0x0004 -bor 0x0010) | Out-Null; break }
+    Start-Sleep -Milliseconds 25
+  }
+}
+
 $deadline = (Get-Date).AddSeconds($TimeoutSec)
 $ready = $false
 while ((Get-Date) -lt $deadline) {
@@ -86,4 +106,4 @@ if (-not $ready) { throw "devtools port $Port not ready after $TimeoutSec s; see
 if ($Route) {
   node (Join-Path $root 'tools/devtools.js') eval "location.hash = '$Route'; location.hash" | Out-Null
 }
-Write-Host "running: pid $($proc.Id), devtools on $Port, data: $(if ($RealData) { 'real' } else { $env:RECHARGE_NEXT_DATA })"
+Write-Host "running: pid $($proc.Id), $(if ($Visible) { 'on screen' } else { 'off-screen' }), devtools on $Port, data: $(if ($RealData) { 'real' } else { $env:RECHARGE_NEXT_DATA })"
