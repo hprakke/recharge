@@ -3,7 +3,7 @@
 - **Type:** bug
 - **Area:** in-game (`Recharge.Module.Net`, `Dotnet/CoopMode.cs`)
 - **Branch:** `fix/dotnet-3-7` (shared with #3, #5–#7) · **PR:** —
-- **Status:** in progress: leak fix, omni/air reset, ready fix and the 3 round-start bugs coded (+ review fixes); in-game check waits for the Steam test
+- **Status:** shipped with known open bug: 4.3 (a co-op round's abilities stay after the round) is **unfixed**; 4.2, 4.4, 4.6, 4.7 not run
 
 ## Problem / goal
 
@@ -105,7 +105,7 @@ destroyed `Saveloader`). The ready fix (`SendAndApply`) and the omni-dash/air-co
 |---|---|---|---|---|---|
 | 4.1 | build | Module.Net rebuilt against the game | 0 warnings, 0 errors | ✅ | stage-loader output |
 | 4.2 | in-game (regression) | co-op round, real save has more money than co-op; load a map | money stays at co-op value on both clients | ⏳ waits (lobby) | |
-| 4.3 | in-game (neighbour) | end the round | real-save money and abilities back | ⏳ waits | |
+| 4.3 | in-game (neighbour) | end the round | real-save money and abilities back | ❌ 2026-12-09: money back (0w) but dash/wall jump/double jump stay on and get autosaved into the live save (see Found in testing) | `evidence/4.3-before-round-end.png`, `evidence/4.3-after-round-end.png`, `evidence/4.3-after-saves.txt` |
 
 **Lobby test setup (2026-12-09):** local relay + `tools/shadow-bot.js` (it readies and reports all abilities); the user's game hosts via `game.intent lobby.host` with `relay: '127.0.0.1:7777'` and starts a co-op round. Reload trigger: `HostPanelController.Update` calls `RefreshSceneReferences` whenever the Player object is recreated (scene load: map load, base/B-side switch, or leaving to the main menu and back into a save, if the round survives that; check which on test day).
 
@@ -118,6 +118,23 @@ destroyed `Saveloader`). The ready fix (`SendAndApply`) and the omni-dash/air-co
 
 Can't be unit-tested (game types). Before/after needs a 2-client lobby: 4.2 on the base build shows the money jump
 in `Player.log`/HUD; with the fix it doesn't.
+
+## Found in testing (2026-12-09): a co-op round's abilities stay after the round — UNFIXED
+
+Host + co-op bot, Base Game Savegame-1 (no abilities). Round with dash/wall jump/double jump on, guest earned 500. Leaving
+the lobby ends the round: money returns to 0w, but the abilities stay on, and the game's autosave (re-enabled by
+`CoopManager.End`) writes them into the live `/Savedata`. The Savegame-1 slot in `SaveFiles` was not touched (still
+no abilities, written 23:16); `/Savedata` was put back from it after the test (copy of the bad one kept in
+`LocalLow/.../RechargeTestBackup-20261209-2321`).
+
+- `End` restores by `Movement.load("/Savedata")`, and `Movement.load` does reset the unlock flags (game IL), so
+  `/Savedata` must already have held the abilities when the round ended.
+- Co-op cancels the Saveloader's timed `autosave`/`manualSave` only. `pauseMenuScript.changeScene` calls
+  `Saveloader.manualSave` directly (game IL), and the round start changes scene, so a native save can write the
+  round's state over `/Savedata`. Not yet traced which save did it, or whether the pre-round Normal-mode ability
+  toggles in the lobby are applied to the real player first.
+- Not changed by this branch (`End`/`ModeSaveFile` are upstream), but this branch's ready fix is what makes a co-op
+  round reachable at all, so it would now reach players.
 
 ## Change notes
 

@@ -69,7 +69,7 @@ Bugs found with this item:
 | 7.3 | unit (neighbour) | bare `/api/avatars/..` | unchanged | ✅ | same |
 | 7.4 | unit (edge) | non-hub URL, null, missing | left out | ✅ | same |
 | 7.5 | unit (neighbour) | logged out; name + colour | `{ name: '' }`; name/colour as before | ✅ | same |
-| 7.6 | in-game | two clients in a lobby, one with a picture | picture above the peer's name | ⏳ waits for the user | |
+| 7.6 | in-game | two clients in a lobby, one with a picture | picture above the peer's name | ✅ 2026-12-09 with the bot as the second client (same check as 7.27) | `evidence/7.27-after-nameplate.png` |
 | 7.10–7.16 | unit | frame CSS → 72 ring colours: solid, split, repeating dashes, blends, linear, every picker frame, unreadable | right colour at each angle; spin/square kept; unreadable dropped | ✅ | `tests/ui/gameStyle.test.mjs` |
 | 7.17–7.19 | unit | profile style → game look → identity payload | frame, shape, effects, name style wins over `name_color`; old payload unchanged without a style | ✅ | same |
 | 7.20 | unit (regression) | login reply has `avatar_url: null`, a later `/api/me` has it | picture arrives 2.5 s after login without a restart | ✅ fails before, passes after | `tests/ui/session-recheck.test.mjs` |
@@ -152,7 +152,7 @@ Bugs found with this item:
   | G3 | Pause menu | ✅ Mods > row | `G3-pause.png` |
   | G4 | Skinmod: apply a skin | ✅ red test skin on the player; set back to vanilla | `G4-skin.png` |
   | G5 | DOTnet host (local relay) | ✅ Host Panel fits, no new exceptions | `G5-host-panel.png` |
-  | G6 | Amplifier test in game | ⏭ not run: no map installed locally (getting one is a hub download); branch doesn't touch Maps | |
+  | G6 | Amplifier test in game | ✅ (2026-12-09 rerun) the editor's demo map saved locally with `amp.save`, launched with `game.testMap`: 35/35 objects, no errors | `G6-map.png` |
   | G7 | Close from the app | ✅ `game.running: false` | |
 
   The game ran with the loader from the earlier repair (same source as the committed DLLs; the app shows "ModApi differs"

@@ -42,7 +42,7 @@ show vanilla indicators driven by each peer's own dash/jump state.
 |---|---|---|---|---|---|
 | 6.1 | build | Module.Net rebuilt against the game | 0 warnings, 0 errors | ✅ | stage-loader output |
 | 6.2 | in-game (regression) | you use an indicator skin; peer joins | peer's ghost: vanilla indicators | ✅ 2026-12-09 bot lobby: local skin with green dash/doublejump.png; bot ghost shows vanilla dot + wing, vanilla body | `6.2-after-indicators.png` |
-| 6.3 | in-game (neighbour) | same | your own indicators keep your skin | ⏳ not checkable on this save (dash not unlocked) | |
+| 6.3 | in-game (neighbour) | same | your own indicators keep your skin | ✅ 2026-12-09: co-op round gives dash/double jump; your indicators keep IndTest's green squares | `evidence/6.3-after-own-indicators.png` |
 | 6.4 | in-game (edge) | peer dashes/jumps | ghost indicators follow the peer's counts | ✅ counts 1/1 → shown, 0/0 → gone | `6.2-after-indicators.png`, `6.4-after-indicators-zero.png` |
 
 ## Change notes

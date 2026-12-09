@@ -66,11 +66,11 @@ Recommendation: B now, A as a separate feature item.
 |---|---|---|---|---|---|
 | 5.1 | build | Skins module rebuilt against the game | 0 warnings, 0 errors | ✅ | stage-loader output |
 | 5.2 | in-game (regression) | peer uses skin X; X installed locally after joining | ghost shows X within ~5 s | ✅ 2026-12-09 bot lobby: red test skin installed mid-lobby, ghost wore it within 7 s, hint gone | `5.2-after-installed.png` |
-| 5.3 | in-game (neighbour) | own skin applied, Skinmod Prev/Next | unchanged; current skin kept across rescans | ⏳ waits (single player, game) | |
+| 5.3 | in-game (neighbour) | own skin applied, Skinmod Prev/Next | unchanged; current skin kept across rescans | ✅ 2026-12-09: IndTest kept through 15 s of rescans and Prev/Next | `evidence/5.3-after-skin-kept.png` |
 | 5.5 | in-game (regression, B) | peer wears skin X, not installed | grey "skin not installed: X" under the name; disappears once X is installed | ✅ 2026-12-09 bot lobby | `5.5-after-hint.png` |
-| 5.4 | in-game (edge) | peer's skin never installed | ghost all black; rescans ≤ 1 per 5 s; no log errors | ⏳ Steam test | |
+| 5.4 | in-game (edge) | peer's skin never installed | ghost all black; rescans ≤ 1 per 5 s; no log errors | ✅ 2026-12-09: black + hint, no skin errors in Player.log (the ≤ 1 per 5 s rate is from the code, not measured) | `evidence/5.4-after-never-installed.png` |
 | 5.6 | in-game (regression) | bot `--skin=MissingSkin` | ghost body all black (silhouette) + hint; install the folder → skin + normal colours ≤ 5 s | ✅ black + hint (install half covered by 5.2) | `evidence/5.6-after-missing-skin.png` |
-| 5.7 | in-game (edge) | Skinmod panel open; a skin folder is added (a ghost's rescan picks it up) | panel redraws; clicking a row selects the skin it shows | ⏳ Steam test | |
+| 5.7 | in-game (edge) | Skinmod panel open; a skin folder is added (a ghost's rescan picks it up) | panel redraws; clicking a row selects the skin it shows | ✅ 2026-12-09: LateSkin added with the panel open → panel redrew; clicking the moved NotInstalledSkin row selected NotInstalledSkin | `evidence/5.7-after-panel-redraw.png`, `evidence/5.7-after-click-selects.png` |
 
 **Lobby test setup (2026-12-09):** local relay + `tools/shadow-bot.js ... --skin=<folder>` (verify-in-game skill, Multiplayer). Bot wears a folder you don't have → 5.5; copy that folder into Skins mid-lobby → 5.2; bot without `--skin` → no hint. Bot side checked without the game: the relay passes `skin` to other clients.
 
