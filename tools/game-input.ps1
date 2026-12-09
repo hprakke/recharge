@@ -93,12 +93,35 @@ function Show-GameWindowTopmost {
     [GameWin32]::SetWindowPos($h, [GameWin32]::HWND_TOPMOST, 0, 0, 0, 0, [GameWin32]::SWP_NOMOVE -bor [GameWin32]::SWP_NOSIZE) | Out-Null
 }
 
-function Save-GameScreenshot([string]$Path) {
+# Caption (optional): burned into a dark strip above the shot, so the picture says what it shows on its own,
+# e.g. "3.2 AFTER | Main menu > Mods > DOTnet | panel fits, 40 px clear top and bottom".
+function Save-GameScreenshot([string]$Path, [string]$Caption) {
     $h = Get-GameWindow
     $bmp = [GameWin32]::Capture($h)
+    $dir = Split-Path -Parent $Path
+    if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+    if ($Caption) { $bmp = Add-ImageCaption $bmp $Caption }
     $bmp.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
     Write-Host "Saved screenshot to $Path"
+}
+
+# Returns a new bitmap: a 64 px strip with the caption, then the image. Disposes the input.
+function Add-ImageCaption([System.Drawing.Bitmap]$Bmp, [string]$Caption) {
+    $strip = 64
+    $out = New-Object System.Drawing.Bitmap $Bmp.Width, ($Bmp.Height + $strip)
+    $g = [System.Drawing.Graphics]::FromImage($out)
+    $g.Clear([System.Drawing.Color]::FromArgb(255, 20, 20, 24))
+    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+    $font = New-Object System.Drawing.Font 'Segoe UI', 22, ([System.Drawing.FontStyle]::Bold), ([System.Drawing.GraphicsUnit]::Pixel)
+    $color = if ($Caption -match 'BEFORE') { [System.Drawing.Color]::FromArgb(255, 255, 140, 90) }
+             elseif ($Caption -match 'AFTER') { [System.Drawing.Color]::FromArgb(255, 120, 230, 140) }
+             else { [System.Drawing.Color]::White }
+    $brush = New-Object System.Drawing.SolidBrush $color
+    $g.DrawString($Caption, $font, $brush, 16, 16)
+    $g.DrawImage($Bmp, 0, $strip, $Bmp.Width, $Bmp.Height)
+    $font.Dispose(); $brush.Dispose(); $g.Dispose(); $Bmp.Dispose()
+    return $out
 }
 
 function Get-GameWindowRect {

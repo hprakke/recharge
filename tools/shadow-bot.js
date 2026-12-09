@@ -5,15 +5,30 @@
 // DOTnet clients send, so it lines up across FloatingOrigin shifts too.
 //
 // Usage:
-//   node shadow-bot.js [host] [port] [lobbyName] [botName] [delaySeconds] [followName]
+//   node shadow-bot.js [host] [port] [lobbyName] [botName] [delaySeconds] [followName] [--skin=<folder>] [--copy-avatar]
 // Defaults: codecade.co.za 443 (the public relay), "Shadow Bot", "Shadow", 1,
-// and whoever joins first.
+// and whoever joins first. For local tests run the relay on your machine
+// (dotnet run --project next/src/Recharge.Relay, port 7777) and pass 127.0.0.1 7777.
+//   --skin=<folder>  wear this skin folder (a name you don't have shows the
+//                    "skin not installed" hint on the ghost)
+//   --copy-avatar    show the followed player's profile picture as the bot's own
+//   --avatar=<path>  show this hub picture (/api/avatars/..) on the bot's nameplate
+//   --gradient=#rrggbb,#rrggbb[,..]  gradient name colours (2+ stops)
+//   --chat=<text>    say this in the lobby chat when a player joins
 //
 // It always reports every ability unlocked (dash, wall jump, double jump,
 // block swap) and ready, so Co-op rounds and the Host Panel see it that way.
 const crypto = require('crypto');
 
-const [HOST = 'codecade.co.za', PORT = '443', LOBBY_NAME = 'Shadow Bot', BOT_NAME = 'Shadow', DELAY_S = '1', FOLLOW = ''] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const flags = argv.filter((a) => a.startsWith('--'));
+const [HOST = 'codecade.co.za', PORT = '443', LOBBY_NAME = 'Shadow Bot', BOT_NAME = 'Shadow', DELAY_S = '1', FOLLOW = ''] = argv.filter((a) => !a.startsWith('--'));
+const SKIN = (flags.find((f) => f.startsWith('--skin=')) || '').slice('--skin='.length);
+const COPY_AVATAR = flags.includes('--copy-avatar');
+const flag = (name) => (flags.find((f) => f.startsWith(`--${name}=`)) || '').slice(name.length + 3);
+const AVATAR = flag('avatar');
+const GRADIENT = flag('gradient');
+const CHAT = flag('chat');
 const DELAY_MS = parseFloat(DELAY_S) * 1000;
 const SEND_HZ = 30;
 const NAME_COLOR = '#B48CFF';
@@ -30,6 +45,7 @@ let targetId = 0;
 let lastSeenTargetAt = 0;
 const buffer = []; // { at, x, y, facingRight, animState, animSpeed, isPaused }, oldest first
 let current = null; // the state we're showing
+let targetAvatar = ''; // the followed player's avatar path (--copy-avatar)
 const indBuffer = []; // { at, d, j } - the target's air dashes/jumps left, oldest first
 
 function send(obj) {
@@ -41,6 +57,7 @@ function pickTarget(players) {
   const p = FOLLOW ? players.find((q) => q.name === FOLLOW) : players[0];
   if (p && p.id !== targetId) {
     targetId = p.id;
+    if (CHAT) send({ type: 'chat', text: CHAT });
     buffer.length = 0;
     indBuffer.length = 0;
     console.log(`following ${p.name} ${DELAY_MS / 1000}s behind`);
@@ -64,6 +81,10 @@ function connect() {
       const p = pickTarget(msg.players || []);
       if (!p) return;
       lastSeenTargetAt = Date.now();
+      if (COPY_AVATAR && typeof p.avatar === 'string' && p.avatar !== targetAvatar) {
+        targetAvatar = p.avatar;
+        console.log(`copying avatar ${targetAvatar || '(none)'}`);
+      }
       buffer.push({ at: Date.now(), x: p.x, y: p.y, facingRight: p.facingRight, animState: p.animState, animSpeed: p.animSpeed, isPaused: p.isPaused });
     } else if (msg.type === 'game_msg' && msg.from === targetId && msg.payload && msg.payload.k === 'ind') {
       indBuffer.push({ at: Date.now(), d: msg.payload.d, j: msg.payload.j });
@@ -117,6 +138,9 @@ setInterval(() => {
     name: BOT_NAME,
     nameColor: NAME_COLOR,
     dotColor: DOT_COLOR,
+    ...(SKIN ? { skin: SKIN } : {}),
+    ...(COPY_AVATAR && targetAvatar ? { avatar: targetAvatar } : AVATAR ? { avatar: AVATAR } : {}),
+    ...(GRADIENT ? { nameGradient: GRADIENT } : {}),
   });
 }, 1000 / SEND_HZ);
 

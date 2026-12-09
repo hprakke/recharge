@@ -73,4 +73,4 @@ after**, `tools/ui-snapshot.mjs --item <#>` before/after diff (visual + navigati
 - Unity/in-game behaviour can't be unit-tested: scripted `verify-in-game` steps with screenshot + log evidence; each in-game fix adds a smoke flow.
 - CI only builds/publishes (`.github/workflows/update-hub.yml`); it runs no tests (proposal in `docs/dev-workflow.md`).
 
-In-game checks (Windows): `tools/game.ps1` (wait/shot/key/click/log, wraps `tools/game-input.ps1`; ad-hoc output in `.run-app/`, item evidence in `.backlog/items/<#>-<slug>/evidence/`, both gitignored) — see the `verify-in-game` skill.
+In-game checks (Windows): `tools/game.ps1` (wait/shot/key/click/log, wraps `tools/game-input.ps1`; ad-hoc output in `.run-app/`, item evidence in `.backlog/items/<#>-<slug>/evidence/`, both gitignored) — see the `verify-in-game` skill. Evidence files are named `<test id>-<before|after|pair>-<what>`, captioned, paired and indexed in `evidence/README.md` (`tools/evidence.ps1`; test-cases skill). Multiplayer without a second player: local relay + `tools/shadow-bot.js` (verify-in-game skill).
