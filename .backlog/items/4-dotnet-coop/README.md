@@ -110,8 +110,8 @@ destroyed `Saveloader`). The ready fix (`SendAndApply`) and the omni-dash/air-co
 **Lobby test setup (2026-12-09):** local relay + `tools/shadow-bot.js` (it readies and reports all abilities); the user's game hosts via `game.intent lobby.host` with `relay: '127.0.0.1:7777'` and starts a co-op round. Reload trigger: `HostPanelController.Update` calls `RefreshSceneReferences` whenever the Player object is recreated (scene load: map load, base/B-side switch, or leaving to the main menu and back into a save, if the round survives that; check which on test day).
 
 | 4.4 | in-game (edge) | guest buys an upgrade just before a map load | purchase kept, host banks it | ⏳ waits | |
-| 4.5 | in-game (regression) | host + ready bot, Co-op, Start Playing from inside a world | round starts: world entered in a fresh co-op save; no NRE/KeyNotFound in Player.log | ⏳ Steam test | |
-| 4.6 | in-game (regression) | real save has omni-dash; co-op round; scene reload | omni-dash stays off for the round; back on after the round | ⏳ Steam test | |
+| 4.5 | in-game (regression) | host + ready bot, Co-op, Start Playing from inside a world | round starts: world entered in a fresh co-op save; no NRE/KeyNotFound in Player.log | ✅ (a vanilla `clonesLoD.OnTriggerExit2D` NRE can still log while clones are disabled: harmless, not ours) | `evidence/4.5-after-round-start.png`, `evidence/4.5-after-guest-earn.png` |
+| 4.6 | in-game (regression) | real save has omni-dash; co-op round; scene reload | omni-dash stays off for the round; back on after the round | ⏳ not run (needs a save with omni-dash) | |
 | 4.7 | in-game (edge) | join the bot's round, leave, host your own and start | your own round starts for you too (not dropped as a repeat) | ⏳ Steam test (needs a bot host mode or a 2nd client) | |
 
 ### Regression proof

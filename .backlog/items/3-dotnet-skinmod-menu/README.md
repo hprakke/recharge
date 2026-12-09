@@ -69,7 +69,7 @@ clicked (it would announce a lobby on the live relay).
 | 3.4 | in-game (regression) | Pause → Mods | list ends before the Discord button | ✅ no longer covers it, but frames touched → gap 10→24; re-check ✅ ~10 px visible gap (frame art overhangs the rect) | after `3.4-pair-pause-mods.png`, re-check `3.4-after-pause-mods.png` | before: `3.4-before-pause-mods.png` |
 | 3.5 | in-game (neighbour) | Skinmod panel, both menus | unchanged | ✅ | `3.5-after-skinmod.png`, `3.5-pair-skinmod.png` | before: `3.5-before-skinmod.png`, `3.5-pair-skinmod.png` |
 | 3.6 | in-game (neighbour) | DOTnet Refresh | still works; no new Player.log errors | ✅ Refresh ok; log exceptions all vanilla (save load, SetupJumpAnim) + Maps texture export (untouched module) | `3.6-after-refresh.png` | before: `3.6-after-refresh.png` |
-| 3.7 | in-game (regression) | Pause → F4 → Host Panel at 1080p | whole panel on screen: title, mode/map/save rows, Start Playing and Back; picker Cancel inside the frame | ⏳ Steam test | | before: (seen in the bot lobby, panel ran past the screen) |
+| 3.7 | in-game (regression) | Pause → F4 → Host Panel at 1080p | whole panel on screen: title, mode/map/save rows, Start Playing and Back; picker Cancel inside the frame | ✅ | `evidence/3.7-before-host-panel.png`, `evidence/3.7-after-host-panel.png` |
 
 Host is not clicked (it would announce a lobby on the live relay).
 

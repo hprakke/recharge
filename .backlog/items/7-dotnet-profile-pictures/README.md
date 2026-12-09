@@ -79,8 +79,9 @@ Bugs found with this item:
 | 7.22 | component | `mp.identity` with a styled look (via the running app, fake game folder) | `identity.json` has ring (72), shape, effects | ✅ | `evidence/7.22-after-identity-styled.json` |
 | 7.23 | component (edge) | 71 ring colours, unknown shape/effect, bad colour, weight 5 | dropped / deduped / clamped to 0.3 | ✅ | `evidence/7.23-after-identity-rejects.json` |
 | 7.26 | integration | bot with `--frame --shape --fx` on the local relay, second client listening | `lk` game_msg arrives with 72 colours, shape, flags, effects | ✅ | `evidence/7.26-after-relay-look.txt` |
-| 7.27 | in-game | bot lobby: bot with picture, frame `s-spin-dashed`, hex shape, gradient + shimmer + pulse, says "test" | picture in a spinning dashed hex frame **above** the name; name glints and pulses; chat line shows the same picture/frame/name with the text right after the name | ⏳ Steam test | |
-| 7.28 | in-game | same, `Player.log` | `[MpImageCache] loaded /api/avatars/..` (or a `failed` line saying why) | ⏳ Steam test | |
+| 7.27 | in-game | bot lobby: bot with picture, frame `s-spin-dashed`, hex shape, gradient + shimmer + pulse, says "test" | picture in a spinning dashed hex frame **above** the name; name glints and pulses; chat line shows the same picture/frame/name with the text right after the name | ✅ | `evidence/7.27-after-nameplate.png`, `evidence/7.27-after-animation.png`, `evidence/7.27-after-chat.png` |
+| 7.29 | in-game (regression) | same lobby; bot's chat arrives before its first look; open Pause → F4 lobby panel | HUD chat line styled without a redraw by hand; lobby-panel name visible (before: name box shorter than the font line, name hidden) with the text after it | ✅ | `evidence/7.29-before-lobby-chat.png`, `evidence/7.29-after-lobby-chat.png` |
+| 7.28 | in-game | same, `Player.log` | `[MpImageCache] loaded /api/avatars/..` (or a `failed` line saying why) | ✅ | `evidence/7.28-after-Player.log` |
 
 **Lobby test setup (2026-12-09):** app logged in (the user logs in) → check `identity.json` in the game folder has `avatar`; local relay + `tools/shadow-bot.js ... --copy-avatar` makes the bot wear the joiner's picture path, so the user's own picture showing on the bot's ghost proves app → game → relay → game. The game downloads the image from the live hub (read only; user's OK needed). Bot side checked without the game: the relay passes the copied `avatar`.
 
@@ -113,6 +114,10 @@ Bugs found with this item:
 - **Chat**: text now follows the name (it was right-aligned in a fixed column).
 - **Diagnostics**: `MpImageCache` logs every picture load and failure (they were silent; the 7.7 before shot most
   likely shows no picture at all, the green dot being the dash indicator).
+- **Chat race** (found in game): a chat line that arrives before the sender's first look stayed unstyled. `MpChatRow`
+  now retries the name match every 0.5 s for 30 s and bumps `ResolveVersion`; the HUD chat and lobby panel redraw on it.
+- **Lobby panel names** (found in game, 7.29): the name box was shorter than the pixel font's line, so the name was
+  hidden; it now takes the text's preferred height.
 - **Removed** `MpNetworkManager.GradientSpansRGBA` (its only caller now uses `MpNameFx.Markup`).
 - **Limits**: chat uses TMP's outline for outline/glow; pixel shadow is skipped in chat (needs a material change).
   Avatar zoom/offset, ornaments and the avatar glow aren't drawn.

@@ -69,7 +69,7 @@ Recommendation: B now, A as a separate feature item.
 | 5.3 | in-game (neighbour) | own skin applied, Skinmod Prev/Next | unchanged; current skin kept across rescans | ⏳ waits (single player, game) | |
 | 5.5 | in-game (regression, B) | peer wears skin X, not installed | grey "skin not installed: X" under the name; disappears once X is installed | ✅ 2026-12-09 bot lobby | `5.5-after-hint.png` |
 | 5.4 | in-game (edge) | peer's skin never installed | ghost all black; rescans ≤ 1 per 5 s; no log errors | ⏳ Steam test | |
-| 5.6 | in-game (regression) | bot `--skin=MissingSkin` | ghost body all black (silhouette) + hint; install the folder → skin + normal colours ≤ 5 s | ⏳ Steam test | |
+| 5.6 | in-game (regression) | bot `--skin=MissingSkin` | ghost body all black (silhouette) + hint; install the folder → skin + normal colours ≤ 5 s | ✅ black + hint (install half covered by 5.2) | `evidence/5.6-after-missing-skin.png` |
 | 5.7 | in-game (edge) | Skinmod panel open; a skin folder is added (a ghost's rescan picks it up) | panel redraws; clicking a row selects the skin it shows | ⏳ Steam test | |
 
 **Lobby test setup (2026-12-09):** local relay + `tools/shadow-bot.js ... --skin=<folder>` (verify-in-game skill, Multiplayer). Bot wears a folder you don't have → 5.5; copy that folder into Skins mid-lobby → 5.2; bot without `--skin` → no hint. Bot side checked without the game: the relay passes `skin` to other clients.

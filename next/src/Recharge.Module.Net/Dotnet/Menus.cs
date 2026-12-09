@@ -226,6 +226,10 @@ internal class MpInGameChatHud : MonoBehaviour
 			RefreshChatLog(mgr.ChatLines);
 			_lastMessageAt = Time.unscaledTime;
 		}
+		else if (MpChatRow.ResolveVersion != _seenResolveVersion)
+		{
+			RefreshChatLog(mgr.ChatLines); // a sender became known: redraw with their picture and colours
+		}
 
 		var kb = Keyboard.current;
 		if (kb != null && !_chatOpen && kb[_chatKey].wasPressedThisFrame && Time.frameCount != _closedFrame)
@@ -249,11 +253,13 @@ internal class MpInGameChatHud : MonoBehaviour
 	}
 
 	private const float LogFontSize = 17f;
+	private int _seenResolveVersion;
 
 	// Newest line at the bottom. Each row is [picture+frame] [styled name] [text], the text right after the name (#7).
 	private void RefreshChatLog(List<string> chatLines)
 	{
 		_lastChatLineCount = chatLines.Count;
+		_seenResolveVersion = MpChatRow.ResolveVersion;
 		foreach (var row in _logRows) UnityEngine.Object.Destroy(row);
 		_logRows.Clear();
 		if (chatLines.Count == 0) return;
@@ -343,6 +349,7 @@ internal class MpPanelUI : MonoBehaviour
 	private readonly List<GameObject> _chatLogRows = new List<GameObject>();
 	private TMP_InputField _chatInputField;
 	private int _lastChatLineCount = -1;
+	private int _panelResolveVersion;
 
 	private GameObject _buttonTemplate;
 	private TMP_FontAsset _font;
@@ -763,8 +770,9 @@ internal class MpPanelUI : MonoBehaviour
 
 	private void RefreshChatLog(List<string> chatLines)
 	{
-		if (chatLines.Count == _lastChatLineCount) return;
+		if (chatLines.Count == _lastChatLineCount && MpChatRow.ResolveVersion == _panelResolveVersion) return;
 		_lastChatLineCount = chatLines.Count;
+		_panelResolveVersion = MpChatRow.ResolveVersion;
 
 		foreach (var row in _chatLogRows) Object.Destroy(row);
 		_chatLogRows.Clear();

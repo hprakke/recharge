@@ -413,7 +413,12 @@ internal sealed class MpChatRow : MonoBehaviour
 	private Color _solid;
 	private string _avatarPath;
 	private float _nextTick;
+	private string _unresolved; // a sender not known yet (their first position update hasn't arrived)
+	private float _nextResolve, _resolveUntil;
 	public float Height { get; private set; }
+
+	// Bumped when a row's sender becomes known: the chat views redraw so the line gets its picture and colours.
+	public static int ResolveVersion { get; private set; }
 
 	// Builds the row under parent (anchored top-left at the given y, full width). fontSize sets the picture size too.
 	public static MpChatRow Build(Transform parent, TMP_FontAsset font, string line, float width, float fontSize, bool outlined, float y, bool fromTop)
@@ -438,6 +443,7 @@ internal sealed class MpChatRow : MonoBehaviour
 			var plain = MpNameFx.PlainText(namePart);
 			known = MpLooks.TryFindSender(plain, out row._look, out row._avatarPath, out row._stops, out row._solid);
 			row._safeName = plain;
+			if (!known) { row._unresolved = plain; row._resolveUntil = Time.unscaledTime + 30f; }
 			if (known && row._avatarPath != null)
 			{
 				row._ring = NewImage(rowGo.transform, "Ring", pic);
@@ -463,7 +469,7 @@ internal sealed class MpChatRow : MonoBehaviour
 			return tmp;
 		}
 
-		float nameWidth = 0f;
+		float nameWidth = 0f, nameHeight = 0f;
 		if (namePart != null)
 		{
 			row._name = NewText("Name");
@@ -471,10 +477,14 @@ internal sealed class MpChatRow : MonoBehaviour
 			row._name.overflowMode = TextOverflowModes.Ellipsis;
 			row._name.text = known ? row.NameMarkup() : namePart;
 			ApplyNameOutline(row._name, row._look, row._stops, row._solid, outlined);
-			nameWidth = Mathf.Min(row._name.GetPreferredValues(row._name.text).x + 2f, NameMaxWidth);
+			var namePref = row._name.GetPreferredValues(row._name.text);
+			nameWidth = Mathf.Min(namePref.x + 2f, NameMaxWidth);
+			// As tall as the font needs: the lobby panel's pixel font is taller than fontSize, and TMP hides
+			// text that doesn't fit its box.
+			nameHeight = Mathf.Max(fontSize * 1.3f, namePref.y);
 			var nrt = (RectTransform)row._name.transform;
 			nrt.anchoredPosition = new Vector2(x, 0);
-			nrt.sizeDelta = new Vector2(nameWidth, fontSize * 1.3f);
+			nrt.sizeDelta = new Vector2(nameWidth, nameHeight);
 			x += nameWidth + Gap;
 		}
 
@@ -489,7 +499,7 @@ internal sealed class MpChatRow : MonoBehaviour
 		mrt.anchoredPosition = new Vector2(x, 0);
 		mrt.sizeDelta = new Vector2(msgWidth, msgHeight);
 
-		row.Height = Mathf.Max(msgHeight, fontSize * 1.3f, row._face != null ? pic + 2f : 0f);
+		row.Height = Mathf.Max(msgHeight, nameHeight, fontSize * 1.3f, row._face != null ? pic + 2f : 0f);
 		rowRt.sizeDelta = new Vector2(0, row.Height);
 		rowRt.anchoredPosition = new Vector2(0, y);
 		row.Tick(force: true);
@@ -527,6 +537,12 @@ internal sealed class MpChatRow : MonoBehaviour
 
 	private void Tick(bool force)
 	{
+		if (_unresolved != null && Time.unscaledTime >= _nextResolve)
+		{
+			_nextResolve = Time.unscaledTime + 0.5f;
+			if (MpLooks.TryFindSender(_unresolved, out _, out _, out _, out _)) { _unresolved = null; ResolveVersion++; }
+			else if (Time.unscaledTime > _resolveUntil) _unresolved = null; // they left; keep the plain line
+		}
 		if (_face != null && !_face.enabled)
 		{
 			var shape = MpAvatarArt.ShapeOf(_look);
