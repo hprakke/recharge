@@ -335,13 +335,13 @@ const GROUP_LABEL: Record<(typeof SUMMARY_GROUPS)[number], [string, string]> = {
 function paintLibrary(counts: ReturnType<typeof installedCounts> | null): void {
   if (!libraryHost) return;
   if (!counts) { fillCard(libraryHost, h('p', { className: 'dim', text: 'Your installed items could not be read.' })); return; }
-  const list = h('div', { className: 'library-summary' });
+  const list = h('div', { className: 'home-lib' });
   for (const group of SUMMARY_GROUPS) {
     const [label, iconName] = GROUP_LABEL[group];
-    const row = h('a', { className: 'library-summary-row', attrs: { href: '#/library?kind=' + group + '&view=installed' } });
+    const row = h('a', { className: 'home-lib-row', attrs: { href: '#/library?kind=' + group + '&view=installed' } });
     row.appendChild(icon(iconName, 18));
-    row.appendChild(h('span', { className: 'library-summary-label', text: label }));
-    row.appendChild(h('span', { className: 'library-summary-count', text: String(counts[group]) }));
+    row.appendChild(h('span', { className: 'home-lib-label', text: label }));
+    row.appendChild(h('span', { className: 'home-lib-count', text: String(counts[group]) }));
     list.appendChild(row);
   }
   fillCard(libraryHost, list);
