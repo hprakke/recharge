@@ -30,7 +30,7 @@ CI publishes straight to the community update hub/CDN (not GitHub releases): **`
 
 ## Committed loader binaries (common pitfall)
 
-The loader/module projects reference Unity and the game's DLLs from a local IGTAP install (`GameManagedDir`, defaulting to the Linux Steam path; pass `-p:GameManagedDir=...` on Windows). Without the game they compile **nothing** (`<Compile Remove="**/*.cs" />`), so CI cannot build them. Instead the built DLLs are committed in `next/src/Recharge.App/loader/*.dll` and shipped as content. **Any change to `Recharge.Loader*`, `Recharge.ModApi`, or `Recharge.Module.*` source must be rebuilt against the game and the DLLs re-staged into that folder in the same commit** — otherwise the fix silently doesn't ship (this has happened; see commit 7f38ce3). Stage with `tools/stage-loader.sh` (the `stage-loader` skill).
+The loader/module projects reference Unity and the game's DLLs from a local IGTAP install (`GameManagedDir`, defaulting to the Linux Steam path; pass `-p:GameManagedDir=...` on Windows). Without the game they compile **nothing** (`<Compile Remove="**/*.cs" />`), so CI cannot build them. Instead the built DLLs are committed in `next/src/Recharge.App/loader/*.dll` and shipped as content. **Any change to `Recharge.Loader*`, `Recharge.ModApi`, or `Recharge.Module.*` source must be rebuilt against the game and the DLLs re-staged into that folder in the same commit** — otherwise the fix silently doesn't ship (this has happened; see commit 7f38ce3). Stage with `tools/stage-loader.sh` (the `stage-loader` skill); put them in the local game with `tools/repair-loader.sh` (same as the app's Repair; never copy DLLs into Managed by hand).
 
 ## Build / test commands
 

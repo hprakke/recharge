@@ -20,6 +20,8 @@ open an AskUserQuestion dialog while the game is running.
      naming the action. It patches `Assembly-CSharp.dll` in their game (original kept as
      `Assembly-CSharp.dll.recharge-original`). Game must be closed: check `window.recharge.call('game.running')`.
      Then `window.recharge.call('loader.install' | 'loader.repair' | 'loader.uninstall')` and re-check `loader.status`.
+     Without the app's devtools: `bash tools/repair-loader.sh` repairs from the staged DLLs (refuses while IGTAP runs).
+     Standing exception: the user has allowed running a repair after each staged loader fix without asking (game closed).
    - Testing a loader change: run the `stage-loader` skill, relaunch the app **with a build** (`tools/run-app.ps1`,
      not `-NoBuild`: the app copies `loader/*.dll` into its bin at build time, so a `-NoBuild` relaunch repairs with the
      old DLLs and `loader.status` reports "ModApi differs"), then — after asking — **repair** so the game gets the new DLLs.
@@ -49,7 +51,9 @@ open an AskUserQuestion dialog while the game is running.
   from the hub: a live read, ask first). Look flags: `--avatar=/api/avatars/..` (in Git Bash run with
   `MSYS_NO_PATHCONV=1`; the bot also strips a mangled `C:/Program Files/Git` prefix), `--gradient=#a,#b`, `--chat=<text>`
   (said on join), `--frame=<id>[:#c1,#c2]`, `--shape=hex`, `--fx=shimmer+pulse` (frame/shape/fx use the built app UI:
-  run `node next/tools/build-ui.mjs` first). More players: `tools/stress-lobby.js`.
+  run `node next/tools/build-ui.mjs` first). `--join=<lobbyId>` joins an existing lobby as a guest (6th positional = name
+  to follow; no all-abilities unless `--all-abilities`); `--sync-file=<path>` writes the co-op state the bot mirrors
+  (money, upgrades, abilities) as JSON to check sync. More players: `tools/stress-lobby.js`.
 - Join from the game: `window.recharge.call('game.intent', {kind: 'lobby.join', args: {lobbyId: 1, relay: '127.0.0.1:7777'}})`;
   host instead: `{kind: 'lobby.host', args: {name: 'Test', relay: '127.0.0.1:7777'}}`. Never Host from the in-game
   menu in a test: that announces a lobby on the live relay.

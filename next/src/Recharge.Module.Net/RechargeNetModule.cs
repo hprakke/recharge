@@ -29,6 +29,7 @@ public sealed class RechargeNetModule : IBuiltinModule, IRechargeMod
     public void OnLoad(IRechargeHost host)
     {
         MpNetworkManager.Host = host;
+        ModeSaveFile.PutBackUnfinished(); // a co-op round that never ended (quit, crash) left its snapshot: the clean save
         MpGhostSpace.Install(host.Events);
         MpMenuBuilder.Install(host.PauseMenu);
 

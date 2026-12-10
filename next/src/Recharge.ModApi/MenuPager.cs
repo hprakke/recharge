@@ -50,6 +50,8 @@ namespace Recharge.ModApi
             private Vector2 _framePosition;
             private Vector2 _mainPosition;
             private Vector2 _expandedPosition;
+            private bool _isTitle;
+            private float _pairShift; // canvas units the pause menu is moved left so it and the panel sit centred (#45)
             private Vector3 _mainScale;
             private Vector2 _quitPosition;
             private Vector2 _quitWithMods;
@@ -91,7 +93,8 @@ namespace Recharge.ModApi
                 _canvas = canvas;
                 _settings = settings;
                 _quit = quit;
-                if (main.Find("StartGame") != null)
+                _isTitle = main.Find("StartGame") != null;
+                if (_isTitle)
                     _titleQuitLabel = quit.Find("Text (TMP)")?.GetComponent<TMP_Text>();
                 _font = font;
 
@@ -156,6 +159,7 @@ namespace Recharge.ModApi
             private void OnDisable()
             {
                 Canvas.willRenderCanvases -= FitVisibleMenu;
+                ClearPairShift();
                 // A list (map picker) never outlives the menu it was opened from.
                 _list = null;
                 _listOwner = null;
@@ -302,6 +306,7 @@ namespace Recharge.ModApi
                         MainPosition = _mainPosition;
                         _main.localScale = _mainScale;
                     }
+                    _pairShift = 0f;
                     if (_fitter != null) _fitter.verticalFit = _verticalFit;
                     return;
                 }
@@ -408,6 +413,7 @@ namespace Recharge.ModApi
 
                 // Start every fit from the expanded layout at native scale.
                 MainPosition = _expandedPosition;
+                _pairShift = 0f;
                 _main.localScale = _mainScale;
                 var bounds = MainMenuBounds();
                 float fullHeight = bounds.y - bounds.x;
@@ -467,6 +473,7 @@ namespace Recharge.ModApi
 
             private void FitVisibleMenu()
             {
+                if (_pairShift != 0f && (_panel == null || !_panel.gameObject.activeInHierarchy)) ClearPairShift();
                 // A side list still needs re-docking on resize when no mods expanded the frame.
                 if (!_frameExpanded && !ListOpen) return;
                 if (_frameExpanded)
@@ -521,10 +528,38 @@ namespace Recharge.ModApi
                 return width;
             }
 
+            // Moves the main menu by dx canvas units sideways, keeping count in _pairShift.
+            private void ShiftMain(float dx)
+            {
+                if (Mathf.Abs(dx) < 0.01f || _main == null) return;
+                MainPosition += (Vector2)_main.parent.InverseTransformVector(_canvas.TransformVector(Vector3.right * dx));
+                _pairShift += dx;
+            }
+
+            private void ClearPairShift()
+            {
+                if (_pairShift != 0f) ShiftMain(-_pairShift);
+                _pairShift = 0f;
+            }
+
+            // In the pause menu the panel is as wide as the frame and the two sit centred together (#45): shift the
+            // menu left by half the panel and gap, as far as the canvas allows.
+            private void CentrePair(Rect area)
+            {
+                _frame.GetWorldCorners(_corners);
+                float left = _canvas.InverseTransformPoint(_corners[0]).x - _pairShift;
+                float frameWidth = _canvas.InverseTransformPoint(_corners[2]).x - _canvas.InverseTransformPoint(_corners[0]).x;
+                float total = frameWidth * 2f + Margin;
+                float wantLeft = total <= area.width - Margin * 2f ? area.center.x - total / 2f : area.xMin + Margin;
+                float target = Mathf.Min(0f, wantLeft - left); // only ever left: the menu starts centred
+                ShiftMain(target - _pairShift);
+            }
+
             private void Layout()
             {
                 Rect area = _canvas.rect;
                 if (area.width <= Margin * 2f || area.height <= (Margin + Padding) * 2f) return;
+                if (!_isTitle) CentrePair(area);
                 _frame.GetWorldCorners(_corners);
                 var bottomLeft = _canvas.InverseTransformPoint(_corners[0]);
                 var topRight = _canvas.InverseTransformPoint(_corners[2]);
@@ -533,7 +568,8 @@ namespace Recharge.ModApi
                 float height = Mathf.Min(topRight.y - bottomLeft.y, area.height - Margin * 2f);
                 if (height <= Padding * 2f) return;
                 float rowHeight = (height - Padding * 2f) / (RowsPerPage + 1);
-                float width = Mathf.Clamp(topRight.x - bottomLeft.x, 176f, 320f);
+                float frameWidth = topRight.x - bottomLeft.x;
+                float width = _isTitle ? Mathf.Clamp(frameWidth, 176f, 320f) : Mathf.Max(frameWidth, 176f);
                 float right = topRight.x + Margin;
                 float available = area.xMax - Margin - right;
                 width = Mathf.Min(width, area.width - Margin * 2f);

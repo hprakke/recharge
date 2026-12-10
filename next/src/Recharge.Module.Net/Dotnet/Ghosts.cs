@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using Recharge.Net;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Networking;
 using Object = UnityEngine.Object;
@@ -55,6 +56,9 @@ public class MpLobbyInfo
 	public string name;
 	public string hostName;
 	public string hostColor;
+	public string hostGradient; // comma-separated stops; null from relays that don't send it
+	public string hostAvatar;
+	internal MpLook hostLook;
 	public int count;
 	public string mapHubId;
 	public string mapName;
@@ -225,7 +229,7 @@ internal static class MpGhostManager
 		public bool TargetFacingRight;
 		public float LastSeenTime;
 		public Animator Anim;
-		public TextMesh Label;
+		public TextMeshPro Label;
 		public string LabelText = "?";
 		public string[] NameStops; // gradient stops, null = solid
 		public GameObject PausedIndicator;
@@ -241,10 +245,7 @@ internal static class MpGhostManager
 		public MpLook Look; // null until the peer has sent one
 		public Color NameColor = Color.white;
 		public float NextLabelTick;
-		public TextMesh[] LabelFx = new TextMesh[0]; // glow/outline/pixel-shadow copies behind the name
-		public string LabelFxKey = "";
-		public SpriteRenderer PfpSr; // profile picture above the name, cut to the profile's shape
-		public SpriteRenderer RingSr; // the profile frame around the picture
+		public SpriteRenderer PfpSr; // profile picture (with its frame) right of the name, cut to the profile's shape
 		public SpriteRenderer BannerSr; // banner behind the name
 		public string AvatarPath; // hub path, requested from MpImageCache
 		public string BannerPath;
@@ -443,112 +444,52 @@ internal static class MpGhostManager
 		}
 		bool picture = ApplyPicture(g);
 		ApplyNameplatePart(g.BannerSr, g.BannerPath, 54f, g.BannerTint, MpDisplay.BannerAlpha);
-		// The pause glyph sits where the picture goes; lift it above the picture while one shows.
-		if (g.PausedIndicator != null) g.PausedIndicator.transform.localPosition = new Vector3(0f, picture ? PfpY + PfpSize / 2f + 22f : 110f, 0f);
 		if (g.Look != null && g.Look.AnimatedName && Time.unscaledTime >= g.NextLabelTick)
 		{
 			g.NextLabelTick = Time.unscaledTime + 0.05f;
 			UpdateLabel(g, g.NameColor);
 		}
-		UpdateLabelFx(g);
+		LayoutNameplate(g, picture);
 	}
 
-	private const float PfpY = 128f;
-	private const float PfpSize = 46f;
+	private const float NameY = 75f;
+	private const float NameHeight = 38f; // line height of the name, in world units (the old TextMesh: 48 x 8)
+	private const float PfpSize = 44f;
+	private const float PfpGap = 8f;
 
-	// The picture above the name, cut to the player's avatar shape, inside their profile frame (spinning if it spins).
+	// [picture][name] on one line, centred over the player, like a chat line.
+	private static void LayoutNameplate(GhostEntry g, bool picture)
+	{
+		if (g.Label == null) return;
+		float nameWidth = g.Label.preferredWidth * g.Label.transform.localScale.x;
+		float total = nameWidth + (picture ? PfpGap + PfpSize : 0f);
+		float left = -total / 2f;
+		float nameLeft = picture ? left + PfpSize + PfpGap : left;
+		if (picture && g.PfpSr != null) g.PfpSr.transform.localPosition = new Vector3(left + PfpSize / 2f, NameY, 0f);
+		g.Label.transform.localPosition = new Vector3(nameLeft + nameWidth / 2f, NameY, 0f);
+	}
+
+	// The picture left of the name, cut to the player's avatar shape, its profile frame drawn over the edge.
 	private static bool ApplyPicture(GhostEntry g)
 	{
 		var sr = g.PfpSr;
 		if (sr == null) return false;
 		float alpha = MpDisplay.PfpAlpha;
-		Sprite face = null;
+		Sprite pic = null;
 		if (!string.IsNullOrEmpty(g.AvatarPath) && alpha > 0.01f)
 		{
 			MpImageCache.Request(g.AvatarPath);
-			face = MpAvatarArt.Face(g.AvatarPath, MpAvatarArt.ShapeOf(g.Look));
+			pic = MpAvatarArt.Avatar(g.AvatarPath, g.Look);
 		}
-		if (face == null)
+		if (pic == null)
 		{
 			if (sr.gameObject.activeSelf) sr.gameObject.SetActive(false);
-			if (g.RingSr != null && g.RingSr.gameObject.activeSelf) g.RingSr.gameObject.SetActive(false);
 			return false;
 		}
-		FitSprite(sr, face, PfpSize * MpAvatarArt.FaceFraction(g.Look));
+		if (sr.sprite != pic) FitSprite(sr, pic, PfpSize);
 		sr.color = new Color(1f, 1f, 1f, alpha);
 		if (!sr.gameObject.activeSelf) sr.gameObject.SetActive(true);
-		var ring = MpAvatarArt.Ring(g.Look);
-		if (g.RingSr != null)
-		{
-			if (ring == null) { if (g.RingSr.gameObject.activeSelf) g.RingSr.gameObject.SetActive(false); }
-			else
-			{
-				if (g.RingSr.sprite != ring) FitSprite(g.RingSr, ring, PfpSize);
-				g.RingSr.color = new Color(1f, 1f, 1f, alpha);
-				g.RingSr.transform.localRotation = Quaternion.Euler(0f, 0f, MpAvatarArt.SpinAngle(g.Look));
-				if (!g.RingSr.gameObject.activeSelf) g.RingSr.gameObject.SetActive(true);
-			}
-		}
 		return true;
-	}
-
-	// Glow, outline and pixel shadow: plain copies of the name behind it (TextMesh has no effects of its own).
-	private static void UpdateLabelFx(GhostEntry g)
-	{
-		var tm = g.Label;
-		if (tm == null) return;
-		var look = g.Look;
-		var key = look == null || !(look.Glow || look.Outline || look.Pixel) ? "" :
-			$"{look.Key}|{g.LabelText}|{tm.richText}|{MpDisplay.NameAlpha:F2}|{(g.NameStops != null ? string.Join(",", g.NameStops) : "")}|{ColorUtility.ToHtmlStringRGB(g.NameColor)}";
-		if (key == g.LabelFxKey) return;
-		g.LabelFxKey = key;
-		foreach (var old in g.LabelFx) if (old != null) Object.Destroy(old.gameObject);
-		if (key == "") { g.LabelFx = new TextMesh[0]; return; }
-
-		var copies = new List<TextMesh>();
-		var parentRenderer = tm.GetComponent<MeshRenderer>();
-		void Copy(float dx, float dy, Color c)
-		{
-			var go = new GameObject("NameFx");
-			go.transform.SetParent(tm.transform, false);
-			go.transform.localPosition = new Vector3(dx, dy, 0.01f);
-			var copy = go.AddComponent<TextMesh>();
-			copy.font = tm.font;
-			copy.fontSize = tm.fontSize;
-			copy.characterSize = tm.characterSize;
-			copy.anchor = tm.anchor;
-			copy.alignment = tm.alignment;
-			copy.richText = false;
-			copy.text = tm.richText ? MpNetworkManager.SanitizeForRichText(g.LabelText) : g.LabelText; // same glyphs as the name
-			copy.color = c;
-			var r = go.GetComponent<MeshRenderer>();
-			if (r != null && parentRenderer != null)
-			{
-				r.sharedMaterial = parentRenderer.sharedMaterial;
-				r.sortingLayerID = parentRenderer.sortingLayerID;
-				r.sortingOrder = parentRenderer.sortingOrder - 1;
-			}
-			copies.Add(copy);
-		}
-		float a = Mathf.Clamp01(MpDisplay.NameAlpha);
-		if (look.Glow)
-		{
-			var glow = MpNameFx.Glow(look, g.NameStops, g.NameColor);
-			glow.a = 0.22f * a;
-			for (int i = 0; i < 8; i++)
-			{
-				float ang = i * Mathf.PI / 4f;
-				Copy(Mathf.Cos(ang) * 3f, Mathf.Sin(ang) * 3f, glow);
-			}
-		}
-		var edge = MpNameFx.Edge(look);
-		edge.a = a;
-		if (look.Outline)
-		{
-			Copy(1.5f, 0f, edge); Copy(-1.5f, 0f, edge); Copy(0f, 1.5f, edge); Copy(0f, -1.5f, edge);
-		}
-		if (look.Pixel) Copy(2.5f, -2.5f, edge);
-		g.LabelFx = copies.ToArray();
 	}
 
 	private static void ApplyNameplatePart(SpriteRenderer sr, string path, float desiredHeight, Color tint, float alpha)
@@ -620,12 +561,15 @@ internal static class MpGhostManager
 
 	internal static string SkinHintName(string folder) => folder.Length > 24 ? folder.Substring(0, 23) + "…" : folder;
 
+	private const float NameEdge = 0.3f; // soft dark shadow outside the letters: readable on the light backgrounds
+
 	// Renders the ghost's name: a per-character gradient (rich text, alpha from the opacity pref) when it has stops, else solid.
 	private static void UpdateLabel(GhostEntry g, Color nameColor)
 	{
 		var tm = g.Label;
 		if (tm == null) return;
 		var look = g.Look;
+		MpNameFx.ApplyTmpFx(tm, look, g.NameStops, nameColor, NameEdge);
 		bool animated = look != null && (look.Shimmer || look.Rainbow || look.Pulse);
 		float pulse = MpNameFx.PulseScale(look, Time.unscaledTime);
 		tm.transform.localScale = new Vector3(pulse, pulse, 1f);
@@ -726,22 +670,22 @@ internal static class MpGhostManager
 			}
 		}
 
-		var labelGo = new GameObject("Label");
+		// The name in TextMeshPro (the chat's font and effects, #44), sized to the old TextMesh's line height.
+		var labelGo = new GameObject("Label", typeof(RectTransform));
 		labelGo.transform.SetParent(root.transform, false);
-		labelGo.transform.localPosition = new Vector3(0f, 75f, 0f);
-		var tm = labelGo.AddComponent<TextMesh>();
-		tm.fontSize = 48;
-		tm.characterSize = 8f;
-		tm.anchor = TextAnchor.MiddleCenter;
-		tm.alignment = TextAlignment.Center;
+		labelGo.transform.localPosition = new Vector3(0f, NameY, 0f);
+		var tm = labelGo.AddComponent<TextMeshPro>();
+		if (TMP_Settings.defaultFontAsset != null) tm.font = TMP_Settings.defaultFontAsset;
+		tm.enableWordWrapping = false;
+		tm.overflowMode = TextOverflowModes.Overflow;
+		tm.alignment = TextAlignmentOptions.Center;
+		tm.rectTransform.sizeDelta = new Vector2(600f, NameHeight * 2f);
+		tm.fontSize = 36f;
+		float lineHeight = tm.GetPreferredValues("Ag").y;
+		if (lineHeight > 0.01f) tm.fontSize = 36f * NameHeight / lineHeight;
+		if (sr != null) { tm.sortingLayerID = sr.sortingLayerID; tm.sortingOrder = sr.sortingOrder + 10; }
 		entry.Label = tm;
 		UpdateLabel(entry, nameColor);
-		var labelRenderer = labelGo.GetComponent<MeshRenderer>();
-		if (labelRenderer != null && sr != null)
-		{
-			labelRenderer.sortingLayerID = sr.sortingLayerID;
-			labelRenderer.sortingOrder = sr.sortingOrder + 10;
-		}
 
 		var hintGo = new GameObject("SkinHint");
 		hintGo.transform.SetParent(root.transform, false);
@@ -764,10 +708,9 @@ internal static class MpGhostManager
 		entry.SkinHintFor = "";
 		UpdateSkinHint(entry);
 
-		// Nameplate: a banner behind the name and the profile picture above it.
-		entry.BannerSr = CreateNameplatePart(root.transform, "Banner", new Vector3(0f, 75f, 0f), unlitShader, sr, 9);
-		entry.RingSr = CreateNameplatePart(root.transform, "PfpRing", new Vector3(0f, PfpY, 0f), unlitShader, sr, 11);
-		entry.PfpSr = CreateNameplatePart(root.transform, "Pfp", new Vector3(0f, PfpY, 0f), unlitShader, sr, 12);
+		// Nameplate: a banner behind the name and the profile picture right of it.
+		entry.BannerSr = CreateNameplatePart(root.transform, "Banner", new Vector3(0f, NameY, 0f), unlitShader, sr, 9);
+		entry.PfpSr = CreateNameplatePart(root.transform, "Pfp", new Vector3(0f, NameY, 0f), unlitShader, sr, 12);
 
 		var pausedGo = new GameObject("PausedIndicator");
 		pausedGo.transform.SetParent(root.transform, false);

@@ -23,7 +23,9 @@ internal class HostPanelController : MonoBehaviour
 	private Button _modeButton;
 	private Button _mapButton;
 	private Button _saveButton;
-	private TMP_Text _rosterText;
+	private RectTransform _rosterRows; // one MpChatRow per player: picture, name colours and effects as in chat
+	private string _rosterKey;
+	private int _rosterResolveVersion = -1;
 	private Button _startButton;
 	private TMP_Text _statusText;
 
@@ -175,8 +177,12 @@ internal class HostPanelController : MonoBehaviour
 		PanelWidgets.CreateDivider(content, new Vector2(0, 5), 420);
 		var boxSprite = PanelWidgets.FindPanelSprite(root, out var boxType);
 		PanelWidgets.CreateBox(content, new Vector2(0, -40), new Vector2(420, 80), boxSprite, boxType, 2.5f);
-		_rosterText = AddLabel(content, "HostPanelRoster", new Vector2(0, -40), new Vector2(400, 72), "",
-			14f, Color.white, TextAlignmentOptions.TopLeft);
+		var rosterGo = new GameObject("HostPanelRoster", typeof(RectTransform));
+		rosterGo.transform.SetParent(content, false);
+		_rosterRows = (RectTransform)rosterGo.transform;
+		_rosterRows.anchoredPosition = new Vector2(0, -40);
+		_rosterRows.sizeDelta = new Vector2(400, 72);
+		_rosterKey = null;
 
 		_startButton = AddButton(content, "HostPanel_Start", new Vector2(0, -125), new Vector2(260, 60), "Start Playing",
 			22f, PanelWidgets.DefaultAccentColor, TextAlignmentOptions.Center, OnStartOrStopClicked).GetComponent<Button>();
@@ -370,6 +376,22 @@ internal class HostPanelController : MonoBehaviour
 		return go;
 	}
 
+	// Rebuilt only when a line changes or a player's look arrives; the rows animate themselves in between.
+	private void UpdateRoster(List<string> lines)
+	{
+		var key = string.Join("\n", lines);
+		if (key == _rosterKey && MpChatRow.ResolveVersion == _rosterResolveVersion) return;
+		_rosterKey = key;
+		_rosterResolveVersion = MpChatRow.ResolveVersion;
+		for (int i = _rosterRows.childCount - 1; i >= 0; i--) Destroy(_rosterRows.GetChild(i).gameObject);
+		float y = 0f;
+		foreach (var line in lines)
+		{
+			var row = MpChatRow.Build(_rosterRows, _font, line, _rosterRows.sizeDelta.x, 14f, false, y, true);
+			y -= row.Height + 2f;
+		}
+	}
+
 	private static void SetText(TMP_Text tmp, string text, Color? color = null)
 	{
 		if (tmp == null) return;
@@ -525,21 +547,20 @@ internal class HostPanelController : MonoBehaviour
 				enabled ? PanelWidgets.DefaultAccentColor : new Color(1f, 1f, 1f, 0.55f));
 		}
 
-		if (_rosterText != null)
+		if (_rosterRows != null)
 		{
-			if (mgr == null || !inLobby) SetText(_rosterText, "");
-			else
+			var lines = new List<string>();
+			if (mgr != null && inLobby)
 			{
-				var sb = new System.Text.StringBuilder();
 				bool selfReady = _readyStates.TryGetValue(mgr.LocalPlayerId, out var sr) && sr;
-				sb.Append("You: ").Append(selfReady ? "Ready" : "Waiting");
+				lines.Add(MpNetworkManager.SanitizeForRichText(MpNetworkManager.GetDisplayName()) + ": " + (selfReady ? "Ready" : "Waiting"));
 				foreach (var p in mgr.LastSnapshotPlayers)
 				{
 					bool ready = _readyStates.TryGetValue(p.id, out var rr) && rr;
-					sb.Append('\n').Append(p.name ?? ("Player " + p.id)).Append(": ").Append(ready ? "Ready" : "Waiting");
+					lines.Add(MpNetworkManager.SanitizeForRichText(p.name ?? ("Player " + p.id)) + ": " + (ready ? "Ready" : "Waiting"));
 				}
-				SetText(_rosterText, sb.ToString());
 			}
+			UpdateRoster(lines);
 		}
 
 		bool roundActiveAsHost = _roundActive && isHost;

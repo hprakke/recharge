@@ -183,7 +183,7 @@ public class MpNetworkManager : MonoBehaviour
 		{
 			var list = new List<MpLobbyInfo>(lobbies.Count);
 			foreach (var l in lobbies)
-				list.Add(new MpLobbyInfo { id = l.Id, name = l.Name, hostName = l.HostName, hostColor = l.HostColor, count = l.Count, mapHubId = l.MapHubId, mapName = l.MapName, hard = l.Hard });
+				list.Add(new MpLobbyInfo { id = l.Id, name = l.Name, hostName = l.HostName, hostColor = l.HostColor, hostGradient = l.HostGradient, hostAvatar = l.HostAvatar, hostLook = l.HostLook != null ? MpLook.FromWire(l.HostLook) : null, count = l.Count, mapHubId = l.MapHubId, mapName = l.MapName, hard = l.Hard });
 			LastLobbyList = list;
 		});
 		_net.Chat += c => RunOnMain(() =>

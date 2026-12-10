@@ -57,6 +57,9 @@ internal class CoopManager
 	private readonly List<upgradeBox> _hiddenCloneBoxes = new List<upgradeBox>();
 	private readonly List<courseScript> _blankedCloneMultCourses = new List<courseScript>();
 
+	private string _realSource; // snapshot of the real save for this round; null if it couldn't be taken
+	private string RealSource => _realSource ?? ModeSaveFile.RealSaveFolder();
+
 	public void Begin(bool isHost, int playerCount, Movement localMovement, string saveName)
 	{
 		Active = true;
@@ -77,6 +80,10 @@ internal class CoopManager
 
 		DisableClones();
 
+		// The round reads the player's real save from a snapshot taken now, and End puts the snapshot back: the game's
+		// own save on a scene change can write the round's abilities into /Savedata mid-round (#4, case 4.3).
+		_realSource = ModeSaveFile.Snapshot(ModeSaveFile.RealSaveFolder());
+
 		var resolvedName = saveName ?? ("New-" + System.DateTime.Now.ToString("yyyyMMdd-HHmmss"));
 		_saveFolder = SaveRoot + "/" + resolvedName;
 
@@ -88,7 +95,7 @@ internal class CoopManager
 			}
 			else
 			{
-				ModeSaveFile.Restore(ModeSaveFile.RealSaveFolder(), _localMovement, _courses);
+				ModeSaveFile.Restore(RealSource, _localMovement, _courses);
 				ModeSaveFile.ResetEconomyToZero(_localMovement, _courses);
 				ModeSaveFile.DeleteAndRecreateFolder(_saveFolder);
 				ModeSaveFile.Save(_saveFolder, _localMovement, _courses);
@@ -96,7 +103,7 @@ internal class CoopManager
 		}
 		else
 		{
-			ModeSaveFile.Restore(ModeSaveFile.RealSaveFolder(), _localMovement, _courses);
+			ModeSaveFile.Restore(RealSource, _localMovement, _courses);
 			ModeSaveFile.ResetEconomyToZero(_localMovement, _courses);
 		}
 
@@ -120,7 +127,7 @@ internal class CoopManager
 		_courses.Clear();
 		_courses.AddRange(SceneObjects<courseScript>());
 		RebuildMovers();
-		ModeSaveFile.Restore(ModeSaveFile.RealSaveFolder(), _localMovement, _courses);
+		ModeSaveFile.Restore(RealSource, _localMovement, _courses);
 		RestoreLiveEconomy();
 		_localMovement.dashUnlocked = _lastDash;
 		_localMovement.wallJumpUnlocked = _lastWallJump;
@@ -733,6 +740,8 @@ private void CaptureBaseline()
 			if (box != null) { box.baseUpgradeCost = original; box.CalcBoxCost(); }
 		_scaledUpgradeCosts.Clear();
 
+		if (_realSource != null) ModeSaveFile.PutBack(ModeSaveFile.RealSaveFolder());
+		_realSource = null;
 		ModeSaveFile.Restore(ModeSaveFile.RealSaveFolder(), _localMovement, _courses);
 		_courses.Clear();
 
@@ -817,12 +826,19 @@ internal static class ModeSaveFile
 	public static void Save(string saveFolder, Movement localMovement, List<courseScript> courses)
 	{
 		if (localMovement == null) return;
-		try
-		{
-			localMovement.save(saveFolder);
-			foreach (var c in courses) c.save(saveFolder);
-		}
+		// Movement.save moves the previous playerdata.txt into "<folder>backup/" (a sibling folder, e.g. /Savedatabackup).
+		// The game makes that folder for /Savedata only; without it every save after the first threw and the co-op save
+		// stayed at round start (#46).
+		try { Directory.CreateDirectory(Application.persistentDataPath + saveFolder + "backup"); }
+		catch (Exception e) { Debug.LogError("[ModeSaveFile] backup folder failed: " + e); }
+		try { localMovement.save(saveFolder); }
 		catch (Exception e) { Debug.LogError("[ModeSaveFile] save failed: " + e); }
+		foreach (var c in courses)
+		{
+			if (c == null) continue;
+			try { c.save(saveFolder); }
+			catch (Exception e) { Debug.LogError("[ModeSaveFile] course save failed: " + e); }
+		}
 	}
 
 	public static void Restore(string realFolder, Movement localMovement, List<courseScript> courses)
@@ -837,6 +853,51 @@ internal static class ModeSaveFile
 			try { c.load(realFolder); } catch { }
 			foreach (var box in GetUpgradeBoxes(c)) box.CalcBoxCost();
 		}
+	}
+
+	private const string SnapshotRoot = "/RechargeCoopReal";
+
+	// Copies the real save folder aside; returns it as a save folder the game can load from, or null on failure. A
+	// snapshot left by a round that never ended (crash, quit) is put back first: it holds the clean save.
+	public static string Snapshot(string realFolder)
+	{
+		var root = Application.persistentDataPath;
+		var snap = root + SnapshotRoot + realFolder;
+		try
+		{
+			if (Directory.Exists(snap)) { Debug.Log("[ModeSaveFile] restoring the real save from an unfinished round"); PutBack(realFolder); }
+			if (!Directory.Exists(root + realFolder)) return null;
+			CopyTree(root + realFolder, snap);
+			return SnapshotRoot + realFolder;
+		}
+		catch (Exception e) { Debug.LogError("[ModeSaveFile] snapshot failed: " + e); return null; }
+	}
+
+	// Writes the snapshot back over the real save folder and removes it.
+	public static void PutBack(string realFolder)
+	{
+		var root = Application.persistentDataPath;
+		var snap = root + SnapshotRoot + realFolder;
+		if (!Directory.Exists(snap)) return;
+		try
+		{
+			CopyTree(snap, root + realFolder);
+			Directory.Delete(snap, true);
+		}
+		catch (Exception e) { Debug.LogError("[ModeSaveFile] restoring the real save failed: " + e); }
+	}
+
+	public static void PutBackUnfinished()
+	{
+		PutBack("/Savedata");
+		PutBack("/Savedatahard");
+	}
+
+	private static void CopyTree(string from, string to)
+	{
+		Directory.CreateDirectory(to);
+		foreach (var file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)), true);
+		foreach (var dir in Directory.GetDirectories(from)) CopyTree(dir, Path.Combine(to, Path.GetFileName(dir)));
 	}
 
 	public static string RealSaveFolder() => "/Savedata" + (globalStats.difficultyLevel == 1 ? "hard" : "");

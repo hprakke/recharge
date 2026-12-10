@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Dev tool: repairs RechargeLoader 2 in the local game from the staged next/src/Recharge.App/loader DLLs,
+       the same Patcher.Repair the app's Settings > Game > Repair runs. Usage: tools/repair-loader.sh -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../next/src/Recharge.Patcher/Recharge.Patcher.csproj" />
+  </ItemGroup>
+</Project>

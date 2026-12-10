@@ -371,6 +371,10 @@ namespace Recharge.Net
         public string Name = "";
         public string HostName = "";
         public string HostColor = NetText.DefaultNameColor;
+        /** The host's name gradient, avatar path and look (game_msg "lk" payload) for the lobby browser; empty/null from older relays. */
+        public string HostGradient = "";
+        public string HostAvatar = "";
+        public JsonObject? HostLook;
         public int Count;
         /** The relay's member cap for this lobby (0 when an older relay doesn't send one). */
         public int Cap;
@@ -385,6 +389,9 @@ namespace Recharge.Net
             o["name"] = J.S(Name);
             o["hostName"] = J.S(HostName);
             o["hostColor"] = J.S(HostColor);
+            if (HostGradient.Length > 0) o["hostGradient"] = J.S(HostGradient);
+            if (HostAvatar.Length > 0) o["hostAvatar"] = J.S(HostAvatar);
+            if (HostLook != null) o["hostLook"] = HostLook.DeepClone();
             o["count"] = J.N(Count);
             if (Cap > 0) o["cap"] = J.N(Cap);
             o["hard"] = J.B(Hard);
@@ -397,6 +404,8 @@ namespace Recharge.Net
             Id = J.Int(o, "id"), Name = J.Str(o, "name"), HostName = J.Str(o, "hostName"),
             HostColor = J.Str(o, "hostColor", NetText.DefaultNameColor), Count = J.Int(o, "count"), Cap = J.Int(o, "cap"), Hard = J.Bool(o, "hard"),
             MapHubId = J.StrOrNull(o, "mapHubId"), MapName = J.StrOrNull(o, "mapName"),
+            HostGradient = J.Str(o, "hostGradient", ""), HostAvatar = J.Str(o, "hostAvatar", ""),
+            HostLook = o.TryGetValue("hostLook", out var hl) && hl is JsonObject hlo ? hlo : null,
         };
     }
 

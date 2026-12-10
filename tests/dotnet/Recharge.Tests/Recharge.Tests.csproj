@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../../next/src/Recharge.MapDoc/Recharge.MapDoc.csproj" />
+    <ProjectReference Include="../../../next/src/Recharge.Net/Recharge.Net.csproj" />
   </ItemGroup>
 
   <ItemGroup>

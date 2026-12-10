@@ -196,20 +196,20 @@ internal static class MpLooks
 	}
 }
 
-// Picture and frame textures, built once per picture/shape and per frame look.
+// Picture and frame as one sprite: the picture fills the whole shape and the frame band (and its dark gap) is drawn over
+// its edge, so the frame masks the picture instead of shrinking it. A spinning frame turns its colours, not the sprite,
+// so square, squircle and hex frames keep their corners; its turn is baked into SpinSteps cached sprites.
 internal static class MpAvatarArt
 {
-	private const int FaceSize = 128;
-	private const int RingSize = 128;
+	private const int Size = 128;
 	private const float GapWidth = 0.04f;
-	private static readonly Dictionary<string, Sprite> _faces = new Dictionary<string, Sprite>();
-	private static readonly Dictionary<string, Sprite> _rings = new Dictionary<string, Sprite>();
+	private const int SpinSteps = 60; // one turn every 3 s (styles/profile.css pavatar-spin): 20 steps a second
+	private static readonly Dictionary<string, Color32[]> _faces = new Dictionary<string, Color32[]>();
+	private static readonly Dictionary<string, Sprite> _sprites = new Dictionary<string, Sprite>();
+	private static readonly HashSet<string> _unreadable = new HashSet<string>();
 
 	// The outline the picture is cut to: a square frame forces a square, as in the app.
 	public static string ShapeOf(MpLook look) => look == null ? "circle" : look.Ring != null && look.RingSquare ? "square" : look.Shape;
-
-	// The picture's size as a fraction of the whole (ring included): the frame band and its gap sit inside the box.
-	public static float FaceFraction(MpLook look) => look?.Ring == null ? 1f : 1f - 2f * (look.RingWeight + (look.RingGap ? GapWidth : 0f));
 
 	// Points in [-0.5, 0.5]^2, y up. Matches the clip shapes in styles/profile.css (pa-shape-*).
 	public static bool Inside(string shape, float x, float y)
@@ -229,81 +229,82 @@ internal static class MpAvatarArt
 		}
 	}
 
-	// The hub picture cut to the shape (centre-cropped square); null until it has downloaded.
-	public static Sprite Face(string path, string shape)
+	// The picture with its frame, for this moment of the frame's spin; null until the picture has downloaded.
+	public static Sprite Avatar(string path, MpLook look)
 	{
+		if (string.IsNullOrEmpty(path)) return null;
 		var tex = MpImageCache.GetTexture(path);
 		if (tex == null) return null;
-		var key = path + "|" + shape;
-		if (_faces.TryGetValue(key, out var cached) && cached != null) return cached;
-		Sprite sprite;
+		if (_unreadable.Contains(path)) return MpImageCache.Get(path);
+		int step = look != null && look.Ring != null && look.RingSpin ? (int)((Time.unscaledTime % 3f) / 3f * SpinSteps) % SpinSteps : 0;
+		var key = path + "|" + (look?.Key ?? "") + "|" + step;
+		if (_sprites.TryGetValue(key, out var cached) && cached != null) return cached;
+		var face = FacePixels(path, tex);
+		if (face == null) return MpImageCache.Get(path);
+		var sprite = Compose(face, look, step * 360f / SpinSteps);
+		_sprites[key] = sprite;
+		return sprite;
+	}
+
+	// The picture centre-cropped to a square and resampled to Size x Size, uncut.
+	private static Color32[] FacePixels(string path, Texture2D tex)
+	{
+		if (_faces.TryGetValue(path, out var px)) return px;
 		try
 		{
 			var src = tex.GetPixels32();
 			int w = tex.width, h = tex.height, side = Mathf.Min(w, h), ox = (w - side) / 2, oy = (h - side) / 2;
-			var px = new Color32[FaceSize * FaceSize];
-			for (int y = 0; y < FaceSize; y++)
-			for (int x = 0; x < FaceSize; x++)
-			{
-				var c = src[(oy + y * side / FaceSize) * w + ox + x * side / FaceSize];
-				int inside = 0;
-				for (int s = 0; s < 4; s++)
-					if (Inside(shape, (x + 0.25f + 0.5f * (s & 1)) / FaceSize - 0.5f, (y + 0.25f + 0.5f * (s >> 1)) / FaceSize - 0.5f)) inside++;
-				c.a = (byte)(c.a * inside / 4);
-				px[y * FaceSize + x] = c;
-			}
-			sprite = MakeSprite(px, FaceSize);
+			px = new Color32[Size * Size];
+			for (int y = 0; y < Size; y++)
+			for (int x = 0; x < Size; x++)
+				px[y * Size + x] = src[(oy + y * side / Size) * w + ox + x * side / Size];
 		}
 		catch (Exception e)
 		{
 			// A texture we can't read back: show it uncut rather than not at all.
 			Debug.Log("[MpLook] picture " + path + " can't be cut to shape (" + e.GetType().Name + "); drawing it square");
-			sprite = MpImageCache.Get(path);
+			_unreadable.Add(path);
+			return null;
 		}
-		_faces[key] = sprite;
-		return sprite;
+		_faces[path] = px;
+		return px;
 	}
 
-	// The frame band (and its dark gap), or null when the look has no frame.
-	public static Sprite Ring(MpLook look)
+	private static Sprite Compose(Color32[] face, MpLook look, float spinDeg)
 	{
-		if (look?.Ring == null) return null;
-		if (_rings.TryGetValue(look.Key, out var cached) && cached != null) return cached;
 		var shape = ShapeOf(look);
-		float inner = 1f - 2f * look.RingWeight;
-		float face = FaceFraction(look);
+		bool ring = look?.Ring != null;
+		float inner = ring ? 1f - 2f * look.RingWeight : 1f;
+		float gap = ring && look.RingGap ? inner - 2f * GapWidth : inner;
 		var gapColor = new Color32(16, 16, 16, 255);
-		var px = new Color32[RingSize * RingSize];
-		for (int y = 0; y < RingSize; y++)
-		for (int x = 0; x < RingSize; x++)
+		var px = new Color32[Size * Size];
+		for (int y = 0; y < Size; y++)
+		for (int x = 0; x < Size; x++)
 		{
 			float r = 0, g = 0, b = 0, a = 0;
 			for (int s = 0; s < 4; s++)
 			{
-				float fx = (x + 0.25f + 0.5f * (s & 1)) / RingSize - 0.5f, fy = (y + 0.25f + 0.5f * (s >> 1)) / RingSize - 0.5f;
+				float fx = (x + 0.25f + 0.5f * (s & 1)) / Size - 0.5f, fy = (y + 0.25f + 0.5f * (s >> 1)) / Size - 0.5f;
 				if (!Inside(shape, fx, fy)) continue;
 				Color32 c;
-				if (inner > 0f && Inside(shape, fx / inner, fy / inner))
-				{
-					if (!look.RingGap || face <= 0f || Inside(shape, fx / face, fy / face)) continue;
-					c = gapColor;
-				}
-				else c = RingAt(look.Ring, fx, fy);
+				if (ring && (inner <= 0f || !Inside(shape, fx / inner, fy / inner))) c = RingAt(look.Ring, fx, fy, spinDeg);
+				else if (ring && look.RingGap && (gap <= 0f || !Inside(shape, fx / gap, fy / gap))) c = gapColor;
+				else c = face[Mathf.Clamp((int)((fy + 0.5f) * Size), 0, Size - 1) * Size + Mathf.Clamp((int)((fx + 0.5f) * Size), 0, Size - 1)];
 				// Premultiplied sum, so transparent dashes don't darken their edges.
 				r += c.r * c.a; g += c.g * c.a; b += c.b * c.a; a += c.a;
 			}
-			px[y * RingSize + x] = a <= 0f ? new Color32(0, 0, 0, 0) : new Color32((byte)(r / a), (byte)(g / a), (byte)(b / a), (byte)(a / 4f));
+			px[y * Size + x] = a <= 0f ? new Color32(0, 0, 0, 0) : new Color32((byte)(r / a), (byte)(g / a), (byte)(b / a), (byte)(a / 4f));
 		}
-		var sprite = MakeSprite(px, RingSize);
-		_rings[look.Key] = sprite;
-		return sprite;
+		var tex = new Texture2D(Size, Size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+		tex.SetPixels32(px);
+		tex.Apply();
+		return Sprite.Create(tex, new Rect(0, 0, Size, Size), new Vector2(0.5f, 0.5f), 100f);
 	}
 
-	// The ring colour at a point: angle clockwise from the top, between the two nearest samples.
-	private static Color32 RingAt(Color32[] ring, float x, float y)
+	// The ring colour at a point: angle clockwise from the top (less the spin), between the two nearest samples.
+	private static Color32 RingAt(Color32[] ring, float x, float y, float spinDeg)
 	{
-		float deg = Mathf.Atan2(x, y) * Mathf.Rad2Deg;
-		if (deg < 0f) deg += 360f;
+		float deg = Mathf.Repeat(Mathf.Atan2(x, y) * Mathf.Rad2Deg - spinDeg, 360f);
 		float pos = deg / 360f * ring.Length - 0.5f;
 		int i0 = Mathf.FloorToInt(pos);
 		float t = pos - i0;
@@ -315,17 +316,6 @@ internal static class MpAvatarArt
 		return new Color32(
 			(byte)Mathf.Lerp(ca.r, cb.r, t), (byte)Mathf.Lerp(ca.g, cb.g, t), (byte)Mathf.Lerp(ca.b, cb.b, t), (byte)Mathf.Lerp(a.a, b.a, t));
 	}
-
-	private static Sprite MakeSprite(Color32[] px, int size)
-	{
-		var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-		tex.SetPixels32(px);
-		tex.Apply();
-		return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
-	}
-
-	// The app spins frames once every 3 s (styles/profile.css pavatar-spin).
-	public static float SpinAngle(MpLook look) => look != null && look.Ring != null && look.RingSpin ? -(Time.unscaledTime % 3f) / 3f * 360f : 0f;
 }
 
 // Name colours and effects as rich text, the same for the nameplate (TextMesh) and the chat box (TMP).
@@ -368,6 +358,55 @@ internal static class MpNameFx
 	private static float Wave(float time) => 0.5f - 0.5f * Mathf.Cos(2f * Mathf.PI * time / 1.8f);
 
 	public static Color Edge(MpLook look) => look?.FxColor ?? DefaultEdge;
+
+	private static readonly Color ReadableShadow = new Color(0f, 0f, 0f, 0.75f);
+	private static readonly Dictionary<string, Material> _fxMaterials = new Dictionary<string, Material>();
+
+	// Name effects on a TMP text through its material, shared by every name with the same effects (#44): glow is a soft
+	// underlay in the glow colour (the app's drop-shadow 6px), the pixel shadow a hard offset underlay, the outline TMP's
+	// outline. Bold like the app. No forced outline: TMP centres it on the glyph edge, so it eats into the letters and
+	// dulls the gradient. Instead edge > 0 puts a soft dark shadow outside the letters when the look has no underlay of
+	// its own, so a name stays readable on the game's light backgrounds. One underlay per material: glow wins over the
+	// pixel shadow. A shader without an underlay falls back to a thin outline in the underlay colour.
+	public static void ApplyTmpFx(TMP_Text tmp, MpLook look, string[] stops, Color solid, float edge)
+	{
+		var baseMat = tmp.font != null ? tmp.font.material : tmp.fontSharedMaterial;
+		if (baseMat == null) return;
+		ShaderUtilities.GetShaderPropertyIDs();
+		float ow = 0f;
+		Color oc = Color.clear;
+		if (look != null && look.Outline) { ow = 0.15f; oc = Edge(look); }
+		bool under = false;
+		Color uc = Color.clear;
+		float ux = 0f, uy = 0f, ud = 0f, us = 0f;
+		if (look != null && look.Glow) { under = true; uc = Glow(look, stops, solid); uc.a = 0.9f; ud = 0.35f; us = 0.7f; }
+		else if (look != null && look.Pixel) { under = true; uc = Edge(look); ux = 0.55f; uy = -0.55f; }
+		else if (edge > 0f) { under = true; uc = ReadableShadow; ud = Mathf.Clamp01(edge); us = 0.6f; }
+		var key = baseMat.GetInstanceID() + "|" + ow.ToString("F2") + ColorUtility.ToHtmlStringRGBA(oc) + "|" +
+			(under ? ColorUtility.ToHtmlStringRGBA(uc) + ux.ToString("F2") + uy.ToString("F2") + ud.ToString("F2") + us.ToString("F2") : "-");
+		if (!_fxMaterials.TryGetValue(key, out var mat) || mat == null)
+		{
+			mat = new Material(baseMat) { name = baseMat.name + " (Recharge name)" };
+			if (under && !mat.HasProperty(ShaderUtilities.ID_UnderlayColor)) { ow = Mathf.Max(ow, 0.15f); oc = uc; oc.a = 1f; under = false; }
+			mat.SetFloat(ShaderUtilities.ID_OutlineWidth, ow);
+			mat.SetColor(ShaderUtilities.ID_OutlineColor, oc);
+			if (ow > 0f) mat.EnableKeyword(ShaderUtilities.Keyword_Outline); else mat.DisableKeyword(ShaderUtilities.Keyword_Outline);
+			if (under)
+			{
+				mat.SetColor(ShaderUtilities.ID_UnderlayColor, uc);
+				mat.SetFloat(ShaderUtilities.ID_UnderlayOffsetX, ux);
+				mat.SetFloat(ShaderUtilities.ID_UnderlayOffsetY, uy);
+				mat.SetFloat(ShaderUtilities.ID_UnderlayDilate, ud);
+				mat.SetFloat(ShaderUtilities.ID_UnderlaySoftness, us);
+				mat.EnableKeyword(ShaderUtilities.Keyword_Underlay);
+			}
+			else mat.DisableKeyword(ShaderUtilities.Keyword_Underlay);
+			_fxMaterials[key] = mat;
+		}
+		tmp.extraPadding = true;
+		tmp.fontStyle |= FontStyles.Bold;
+		if (tmp.fontSharedMaterial != mat) tmp.fontSharedMaterial = mat;
+	}
 	public static Color Glow(MpLook look, string[] stops, Color solid) =>
 		look?.FxColor ?? (stops != null && stops.Length >= 1 && ColorUtility.TryParseHtmlString(stops[0], out var c) ? c : solid);
 
@@ -404,9 +443,7 @@ internal sealed class MpChatRow : MonoBehaviour
 	private const float Gap = 6f;
 
 	private TextMeshProUGUI _name;
-	private Image _face;
-	private Image _ring;
-	private RectTransform _ringRt;
+	private Image _picture;
 	private MpLook _look;
 	private string _safeName;
 	private string[] _stops;
@@ -426,7 +463,29 @@ internal sealed class MpChatRow : MonoBehaviour
 		var colonIdx = line.IndexOf(": ", StringComparison.Ordinal);
 		var namePart = colonIdx >= 0 ? line.Substring(0, colonIdx) : null;
 		var messagePart = colonIdx >= 0 ? line.Substring(colonIdx + 2) : line;
+		return Create(parent, font, namePart, messagePart, null, width, fontSize, outlined, y, fromTop);
+	}
 
+	// A row for someone who isn't in our lobby (the lobby browser's host): their look comes with the data, not from
+	// the lobby's players. safeName must already be rich-text safe.
+	public static MpChatRow BuildFor(Transform parent, TMP_FontAsset font, string safeName, MpLook look, string avatarPath,
+		string[] stops, Color solid, string message, float width, float fontSize, float y)
+	{
+		var who = new Sender { Look = look, Avatar = string.IsNullOrEmpty(avatarPath) ? null : avatarPath, Stops = stops, Solid = solid };
+		return Create(parent, font, safeName, message ?? "", who, width, fontSize, false, y, true);
+	}
+
+	private sealed class Sender
+	{
+		public MpLook Look;
+		public string Avatar;
+		public string[] Stops;
+		public Color Solid;
+	}
+
+	private static MpChatRow Create(Transform parent, TMP_FontAsset font, string namePart, string messagePart, Sender given,
+		float width, float fontSize, bool outlined, float y, bool fromTop)
+	{
 		var rowGo = new GameObject("ChatRow", typeof(RectTransform));
 		rowGo.transform.SetParent(parent, false);
 		var row = rowGo.AddComponent<MpChatRow>();
@@ -441,14 +500,17 @@ internal sealed class MpChatRow : MonoBehaviour
 		if (namePart != null)
 		{
 			var plain = MpNameFx.PlainText(namePart);
-			known = MpLooks.TryFindSender(plain, out row._look, out row._avatarPath, out row._stops, out row._solid);
+			if (given != null)
+			{
+				known = true;
+				row._look = given.Look; row._avatarPath = given.Avatar; row._stops = given.Stops; row._solid = given.Solid;
+			}
+			else known = MpLooks.TryFindSender(plain, out row._look, out row._avatarPath, out row._stops, out row._solid);
 			row._safeName = plain;
 			if (!known) { row._unresolved = plain; row._resolveUntil = Time.unscaledTime + 30f; }
 			if (known && row._avatarPath != null)
 			{
-				row._ring = NewImage(rowGo.transform, "Ring", pic);
-				row._ringRt = (RectTransform)row._ring.transform;
-				row._face = NewImage(rowGo.transform, "Picture", pic);
+				row._picture = NewImage(rowGo.transform, "Picture", pic);
 				x = pic + Gap;
 			}
 		}
@@ -476,7 +538,7 @@ internal sealed class MpChatRow : MonoBehaviour
 			row._name.enableWordWrapping = false;
 			row._name.overflowMode = TextOverflowModes.Ellipsis;
 			row._name.text = known ? row.NameMarkup() : namePart;
-			ApplyNameOutline(row._name, row._look, row._stops, row._solid, outlined);
+			if (row._look != null) MpNameFx.ApplyTmpFx(row._name, row._look, row._stops, row._solid, outlined ? 0.3f : 0.2f);
 			var namePref = row._name.GetPreferredValues(row._name.text);
 			nameWidth = Mathf.Min(namePref.x + 2f, NameMaxWidth);
 			// As tall as the font needs: the lobby panel's pixel font is taller than fontSize, and TMP hides
@@ -499,7 +561,7 @@ internal sealed class MpChatRow : MonoBehaviour
 		mrt.anchoredPosition = new Vector2(x, 0);
 		mrt.sizeDelta = new Vector2(msgWidth, msgHeight);
 
-		row.Height = Mathf.Max(msgHeight, nameHeight, fontSize * 1.3f, row._face != null ? pic + 2f : 0f);
+		row.Height = Mathf.Max(msgHeight, nameHeight, fontSize * 1.3f, row._picture != null ? pic + 2f : 0f);
 		rowRt.sizeDelta = new Vector2(0, row.Height);
 		rowRt.anchoredPosition = new Vector2(0, y);
 		row.Tick(force: true);
@@ -522,15 +584,6 @@ internal sealed class MpChatRow : MonoBehaviour
 		return img;
 	}
 
-	// TMP has no drop shadow without a material change: outline and glow map onto its outline; pixel shadow is skipped.
-	private static void ApplyNameOutline(TextMeshProUGUI tmp, MpLook look, string[] stops, Color solid, bool outlined)
-	{
-		if (look == null) return;
-		if (look.Outline) { tmp.outlineWidth = 0.22f; tmp.outlineColor = MpNameFx.Edge(look); }
-		else if (look.Glow) { var g = MpNameFx.Glow(look, stops, solid); g.a = 0.6f; tmp.outlineWidth = 0.28f; tmp.outlineColor = g; }
-		else if (!outlined) tmp.outlineWidth = 0f;
-	}
-
 	private string NameMarkup() => MpNameFx.Markup(_safeName, _stops, _solid, _look, Time.unscaledTime, 1f);
 
 	private void Update() => Tick(force: false);
@@ -543,23 +596,13 @@ internal sealed class MpChatRow : MonoBehaviour
 			if (MpLooks.TryFindSender(_unresolved, out _, out _, out _, out _)) { _unresolved = null; ResolveVersion++; }
 			else if (Time.unscaledTime > _resolveUntil) _unresolved = null; // they left; keep the plain line
 		}
-		if (_face != null && !_face.enabled)
+		if (_picture != null)
 		{
-			var shape = MpAvatarArt.ShapeOf(_look);
+			// Re-fetched every tick: the picture downloads late, and a spinning frame steps through its cached sprites.
 			MpImageCache.Request(_avatarPath);
-			var face = MpAvatarArt.Face(_avatarPath, shape);
-			if (face != null)
-			{
-				_face.sprite = face;
-				_face.enabled = true;
-				float full = ((RectTransform)_face.transform).sizeDelta.x;
-				((RectTransform)_face.transform).sizeDelta = Vector2.one * full * MpAvatarArt.FaceFraction(_look);
-				var ring = MpAvatarArt.Ring(_look);
-				if (ring != null) { _ring.sprite = ring; _ring.enabled = true; }
-			}
+			var sprite = MpAvatarArt.Avatar(_avatarPath, _look);
+			if (sprite != null && _picture.sprite != sprite) { _picture.sprite = sprite; _picture.enabled = true; }
 		}
-		if (_ringRt != null && _ring.enabled && _look != null && _look.RingSpin)
-			_ringRt.localRotation = Quaternion.Euler(0, 0, MpAvatarArt.SpinAngle(_look));
 		if (_name == null || _look == null || !_look.AnimatedName) return;
 		if (!force && Time.unscaledTime < _nextTick) return;
 		_nextTick = Time.unscaledTime + 1f / 20f;

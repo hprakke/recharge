@@ -20,8 +20,13 @@
 //   --fx=<shimmer+glow+outline+pixel+rainbow+pulse>  name effects; --fx-color=#rrggbb for outline/glow
 //                    (frame/shape/fx are sent as the "lk" game_msg, converted by the app's own
 //                    account/gameStyle.js: build the UI first, node next/tools/build-ui.mjs)
+//   --join=<lobbyId> join that lobby as a guest instead of hosting one, and follow its host;
+//                    a joined bot reports no abilities (a fresh guest), so a Co-op round's own
+//                    abilities/money aren't changed by it; --all-abilities to report them anyway
+//   --sync-file=<path> mirror the host's Co-op state (coopSync + coopDelta: money, global upgrades,
+//                    abilities, course upgrades/boxes) into this JSON file, like a guest's save
 //
-// It always reports every ability unlocked (dash, wall jump, double jump,
+// Hosting, it always reports every ability unlocked (dash, wall jump, double jump,
 // block swap) and ready, so Co-op rounds and the Host Panel see it that way.
 const crypto = require('crypto');
 
@@ -39,6 +44,32 @@ const FRAME = flag('frame');
 const SHAPE = flag('shape') || 'circle';
 const FX = flag('fx');
 const FX_COLOR = flag('fx-color');
+const JOIN = parseInt(flag('join'), 10) || 0;
+const ALL_ABILITIES_FLAG = !JOIN || flags.includes('--all-abilities');
+const SYNC_FILE = flag('sync-file');
+const mirror = { currencies: {}, upgrades: {}, abilities: {}, courses: {}, syncs: 0, deltas: 0, last: null };
+
+// Mirrors a host's Co-op message the way CoopMode applies it on a guest (host currency is absolute).
+function mirrorCoop(p) {
+  if (p.k === 'coopSync') {
+    mirror.syncs++;
+    Object.assign(mirror.upgrades, p.upgrades || {});
+    Object.assign(mirror.abilities, p.abilities || {});
+    for (const [n, c] of Object.entries(p.courses || {})) mirror.courses[n] = c;
+  } else if (p.k === 'coopDelta') {
+    mirror.deltas++;
+    for (const [u, d] of Object.entries(p.upgrades || {})) mirror.upgrades[u] = (mirror.upgrades[u] || 0) + d;
+    Object.assign(mirror.abilities, p.abilities || {});
+    for (const [n, c] of Object.entries(p.courses || {})) {
+      const t = (mirror.courses[n] ||= { localUpgrades: {}, boxTimesUsed: {} });
+      for (const [k, d] of Object.entries(c.localUpgrades || {})) t.localUpgrades[k] = (t.localUpgrades[k] || 0) + d;
+      for (const [k, d] of Object.entries(c.boxTimesUsed || {})) t.boxTimesUsed[k] = (t.boxTimesUsed[k] || 0) + d;
+    }
+  } else return;
+  if (p.currencyAbs) Object.assign(mirror.currencies, p.currencyAbs);
+  mirror.last = new Date().toISOString();
+  require('fs').writeFileSync(SYNC_FILE, JSON.stringify(mirror, null, 1));
+}
 let lookPayload = null; // the "lk" game_msg, built below from the app's own frame conversion
 
 async function buildLook() {
@@ -87,7 +118,8 @@ function send(obj) {
 
 function pickTarget(players) {
   if (targetId && players.some((p) => p.id === targetId)) return players.find((p) => p.id === targetId);
-  const p = FOLLOW ? players.find((q) => q.name === FOLLOW) : players[0];
+  const others = players.filter((q) => q.name !== BOT_NAME);
+  const p = FOLLOW ? others.find((q) => q.name === FOLLOW) : others[0];
   if (p && p.id !== targetId) {
     targetId = p.id;
     if (CHAT) send({ type: 'chat', text: CHAT });
@@ -101,15 +133,18 @@ function pickTarget(players) {
 function connect() {
   console.log('connecting to', url);
   ws = new WebSocket(url);
-  ws.addEventListener('open', () => send({ type: 'host', name: LOBBY_NAME, playerName: BOT_NAME, token }));
+  ws.addEventListener('open', () => send(JOIN ? { type: 'join_lobby', lobbyId: JOIN, playerName: BOT_NAME } : { type: 'host', name: LOBBY_NAME, playerName: BOT_NAME, token }));
   ws.addEventListener('message', (event) => {
     let msg;
     try { msg = JSON.parse(event.data); } catch { return; }
     if (msg.type === 'hosted') {
       lobbyId = msg.lobbyId;
       console.log(`hosting "${msg.name}" (#${lobbyId}) - waiting for a player to join`);
+    } else if (msg.type === 'joined') {
+      lobbyId = msg.lobbyId;
+      console.log(`joined "${msg.name}" (#${lobbyId})`);
     } else if (msg.type === 'join_failed') {
-      console.error('host failed:', msg.reason);
+      console.error(JOIN ? 'join failed:' : 'host failed:', msg.reason);
     } else if (msg.type === 'snapshot') {
       const p = pickTarget(msg.players || []);
       if (!p) return;
@@ -119,6 +154,8 @@ function connect() {
         console.log(`copying avatar ${targetAvatar || '(none)'}`);
       }
       buffer.push({ at: Date.now(), x: p.x, y: p.y, facingRight: p.facingRight, animState: p.animState, animSpeed: p.animSpeed, isPaused: p.isPaused });
+    } else if (SYNC_FILE && msg.type === 'game_msg' && msg.payload && (msg.payload.k === 'coopSync' || msg.payload.k === 'coopDelta')) {
+      mirrorCoop(msg.payload);
     } else if (msg.type === 'game_msg' && msg.from === targetId && msg.payload && msg.payload.k === 'ind') {
       indBuffer.push({ at: Date.now(), d: msg.payload.d, j: msg.payload.j });
     } else if (msg.type === 'chat') {
@@ -177,11 +214,11 @@ setInterval(() => {
   });
 }, 1000 / SEND_HZ);
 
-// Ready + every ability unlocked, re-sent like real clients do.
+// Ready (+ every ability unlocked when hosting or --all-abilities), re-sent like real clients do.
 setInterval(() => {
   if (!lobbyId) return;
   send({ type: 'game_msg', payload: { k: 'ready', ready: true } });
-  send({ type: 'game_msg', payload: { k: 'coopDelta', abilities: ALL_ABILITIES } });
+  if (ALL_ABILITIES_FLAG) send({ type: 'game_msg', payload: { k: 'coopDelta', abilities: ALL_ABILITIES } });
   if (lookPayload) send({ type: 'game_msg', payload: lookPayload });
 }, 2000);
 

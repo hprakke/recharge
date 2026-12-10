@@ -79,6 +79,7 @@ namespace Recharge.Relay
         public string Avatar = ""; // hub avatar path for the ghost's nameplate; empty = none
         public string Banner = ""; // hub banner path behind the nameplate; empty = none
         public string BannerColor = ""; // "#rrggbb" tint behind the nameplate; empty = none
+        public JsonObject? Look; // last game_msg "lk" payload (frame, shape, name effects), for the lobby browser
         public int? LobbyId;
         public long MsgWindowStart;
         public int MsgCount;
@@ -93,6 +94,7 @@ namespace Recharge.Relay
 
     public sealed class RelayServer
     {
+        private const int MaxLookChars = 1200; // a look with a 72-colour frame is ~700 chars
         private static readonly Regex HexColor = new Regex("^#[0-9a-fA-F]{6}$", RegexOptions.Compiled);
         private static readonly Regex TokenRe = new Regex("^[a-zA-Z0-9-]{1,64}$", RegexOptions.Compiled);
         private static readonly Regex MapHubRe = new Regex("^[a-zA-Z0-9-]{1,64}$", RegexOptions.Compiled);
@@ -614,6 +616,11 @@ namespace Recharge.Relay
                     {
                         if (c.LobbyId == null) break;
                         if (!_lobbies.TryGetValue(c.LobbyId.Value, out var l)) break;
+                        // Keep the sender's look so the lobby list can show the host styled (#49). Opaque to the relay:
+                        // clients validate it (MpLook.FromWire); only its size is capped here.
+                        if (msg.TryGetValue("payload", out var lkp) && lkp is JsonObject lko && lko.TryGetValue("k", out var lkk)
+                            && lkk is JsonString lks && lks.Value == "lk")
+                            c.Look = JsonWriter.Write(lko, 0).Length <= MaxLookChars ? (JsonObject)lko.DeepClone() : null;
                         foreach (var memberId in l.Members)
                         {
                             if (!_clients.TryGetValue(memberId, out var mc)) continue;
@@ -663,6 +670,9 @@ namespace Recharge.Relay
             o["name"] = new JsonString(l.Name);
             o["hostName"] = new JsonString(hostClient != null ? hostClient.Name : "?");
             o["hostColor"] = new JsonString(hostClient != null ? hostClient.NameColor : "#FFFFFF");
+            if (hostClient != null && hostClient.NameGradient.Length > 0) o["hostGradient"] = new JsonString(hostClient.NameGradient);
+            if (hostClient != null && hostClient.Avatar.Length > 0) o["hostAvatar"] = new JsonString(hostClient.Avatar);
+            if (hostClient?.Look != null) o["hostLook"] = hostClient.Look.DeepClone();
             o["count"] = JsonNumber.From(l.Members.Count);
             o["hard"] = l.Hard ? JsonBool.True : JsonBool.False;
             o["mapHubId"] = l.MapHubId != null ? new JsonString(l.MapHubId) : JsonNull.Instance;

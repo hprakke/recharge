@@ -898,11 +898,11 @@ internal class MpPanelUI : MonoBehaviour
 		nameTmp.alignment = TextAlignmentOptions.BottomLeft;
 		nameTmp.text = string.IsNullOrWhiteSpace(lobby.name) ? "Lobby" : lobby.name;
 
-		// Bottom line: the map being played and who is hosting.
+		// Bottom line: who is hosting (picture, name colours and effects as in chat, #49), then the map being played.
 		var sub = new List<string>();
 		if (!string.IsNullOrWhiteSpace(lobby.mapName)) sub.Add(lobby.mapName);
-		if (!string.IsNullOrWhiteSpace(lobby.hostName)) sub.Add("by " + lobby.hostName);
 		if (lobby.hard) sub.Add("Hard");
+		bool styledHost = !string.IsNullOrWhiteSpace(lobby.hostName);
 		var subGo = PanelWidgets.CreateContainer(go.transform, "SubLabel", Vector2.zero).gameObject;
 		var subRt = (RectTransform)subGo.transform;
 		subRt.anchorMin = Vector2.zero;
@@ -920,6 +920,15 @@ internal class MpPanelUI : MonoBehaviour
 		subTmp.overflowMode = TextOverflowModes.Ellipsis;
 		subTmp.alignment = TextAlignmentOptions.TopLeft;
 		subTmp.text = sub.Count > 0 ? string.Join("   ·   ", sub) : "(no map set)";
+		if (styledHost)
+		{
+			subTmp.text = "";
+			subRt.offsetMax = new Vector2(-116f, -4f);
+			if (!ColorUtility.TryParseHtmlString(lobby.hostColor ?? "", out var hostSolid)) hostSolid = Color.white;
+			var stops = !string.IsNullOrEmpty(lobby.hostGradient) && lobby.hostGradient.Contains(",") ? lobby.hostGradient.Split(',') : null;
+			MpChatRow.BuildFor(subRt, font, MpNetworkManager.SanitizeForRichText(lobby.hostName), lobby.hostLook, lobby.hostAvatar,
+				stops, hostSolid, sub.Count > 0 ? string.Join("   ·   ", sub) : "", size.x - 136f, 15f, 0f);
+		}
 
 		// Right: player count.
 		var countGo = PanelWidgets.CreateContainer(go.transform, "CountLabel", Vector2.zero).gameObject;
