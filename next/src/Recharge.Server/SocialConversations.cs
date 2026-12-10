@@ -255,6 +255,7 @@ namespace Recharge.Server
                 string me = Norm(meName);
                 string cid = CleanCid(clientId);
                 ConversationRec c = ConvFor(me, convId);
+                EnsureNotMuted(me, convId);
                 // A retry of a message that did arrive: hand back the stored one, no second copy, no rate-limit hit.
                 if (cid.Length > 0 && _byCid.TryGetValue(me + "|" + cid, out MessageRec? dup) && dup.ConvId == convId) return Project(dup);
                 string to = "";
@@ -356,7 +357,9 @@ namespace Recharge.Server
                 ConversationRec c = ConvFor(me, convId);
                 MessageRec? m = ListOf(convId).FirstOrDefault(x => x.Id == messageId);
                 if (m is null) throw new SocialException(404, "That message was not found.");
-                if (Norm(m.From) != me) throw new SocialException(403, "You can only delete your own messages.");
+                bool modDelete = Norm(m.From) != me && CanModerateChannelMessage(me, convId, Norm(m.From));
+                if (Norm(m.From) != me && !modDelete) throw new SocialException(403, "You can only delete your own messages.");
+                if (modDelete) LogModeration(ChannelServerId(convId), "delete", Norm(m.From), me, "message " + m.Id, 0);
                 m.DeletedAt = Now();
                 m.Text = "";
                 m.Card = null;

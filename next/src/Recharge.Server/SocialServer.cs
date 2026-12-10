@@ -659,9 +659,9 @@ namespace Recharge.Server
                 return Service.DeleteCategory(me, seg[2], seg[4]);
             // roles
             if (seg.Length == 4 && seg[3] == "roles" && method == "POST")
-                return Service.CreateRole(me, seg[2], Str(body, "name"), Str(body, "color"), Flag(body, "admin") == true);
+                return Service.CreateRole(me, seg[2], Str(body, "name"), Str(body, "color"), Flag(body, "admin") == true, Flag(body, "moderator") == true);
             if (seg.Length == 5 && seg[3] == "roles" && method == "PATCH")
-                return Service.UpdateRole(me, seg[2], seg[4], Str(body, "name"), Str(body, "color"), Flag(body, "admin"), Int(body, "position"));
+                return Service.UpdateRole(me, seg[2], seg[4], Str(body, "name"), Str(body, "color"), Flag(body, "admin"), Int(body, "position"), Flag(body, "moderator"));
             if (seg.Length == 5 && seg[3] == "roles" && method == "DELETE")
                 return Service.DeleteRole(me, seg[2], seg[4]);
             // server emoji set
@@ -671,6 +671,11 @@ namespace Recharge.Server
                 return Service.AddServerEmoji(me, seg[2], Str(body, "shortcode"), Str(body, "mime"), Str(body, "data"));
             if (seg.Length == 5 && seg[3] == "emojis" && method == "DELETE")
                 return Service.RemoveServerEmoji(me, seg[2], seg[4]);
+            // #27 moderation: POST {action: kick|ban|unban|timeout, username, reason, minutes}; GET the log + ban list
+            if (seg.Length == 4 && seg[3] == "moderation" && method == "POST")
+                return Service.Moderate(me, seg[2], Str(body, "action") ?? "", await Resolve(Str(body, "username")).ConfigureAwait(false), Str(body, "reason"), Int(body, "minutes") ?? 0);
+            if (seg.Length == 4 && seg[3] == "moderation" && method == "GET")
+                return Service.ModerationLog(me, seg[2]);
             if (seg.Length == 4 && seg[3] == "members" && method == "POST")
                 return Service.AddServerMember(me, seg[2], await Resolve(Str(body, "username")).ConfigureAwait(false));
             if (seg.Length == 6 && seg[3] == "members" && seg[5] == "roles" && method == "PUT")

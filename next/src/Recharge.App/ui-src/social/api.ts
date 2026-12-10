@@ -125,14 +125,24 @@ export function deleteCategory(serverId: string, categoryId: string): Promise<vo
 }
 
 // ---- roles ----
-export function createRole(serverId: string, name: string, color: string, admin: boolean): Promise<Role> {
-  return socialJson<unknown>('POST', serverPath(serverId) + '/roles', { name, color, admin }).then((raw) => one(raw, normalizeRole));
+export function createRole(serverId: string, name: string, color: string, admin: boolean, moderator = false): Promise<Role> {
+  return socialJson<unknown>('POST', serverPath(serverId) + '/roles', { name, color, admin, moderator }).then((raw) => one(raw, normalizeRole));
 }
-export function updateRole(serverId: string, roleId: string, patch: { name?: string; color?: string; admin?: boolean; position?: number }): Promise<Role> {
+export function updateRole(serverId: string, roleId: string, patch: { name?: string; color?: string; admin?: boolean; moderator?: boolean; position?: number }): Promise<Role> {
   return socialJson<unknown>('PATCH', serverPath(serverId) + '/roles/' + userPath(roleId), patch).then((raw) => one(raw, normalizeRole));
 }
 export function deleteRole(serverId: string, roleId: string): Promise<void> {
   return socialJson('DELETE', serverPath(serverId) + '/roles/' + userPath(roleId)).then(() => undefined);
+}
+// ---- moderation (#27) ----
+export type ModAction = 'kick' | 'ban' | 'unban' | 'timeout';
+export function moderate(serverId: string, action: ModAction, username: string, reason = '', minutes = 0): Promise<void> {
+  return socialJson('POST', serverPath(serverId) + '/moderation', { action, username, reason, minutes }).then(() => undefined);
+}
+export interface ModLogEntry { id: string; action: string; target: string; by: string; reason: string; until: number; ts: number }
+export interface ModerationLog { log: ModLogEntry[]; bans: Array<{ username: string; reason: string }> }
+export function moderationLog(serverId: string): Promise<ModerationLog> {
+  return socialJson<ModerationLog>('GET', serverPath(serverId) + '/moderation').then((r) => ({ log: Array.isArray(r?.log) ? r.log : [], bans: Array.isArray(r?.bans) ? r.bans : [] }));
 }
 /** Set a member's whole role list. */
 export function setMemberRoles(serverId: string, username: string, roleIds: string[]): Promise<void> {

@@ -76,21 +76,21 @@ namespace Recharge.Server
         }
 
         // ---- roles ----
-        public object CreateRole(string meName, string id, string? name, string? color, bool admin)
+        public object CreateRole(string meName, string id, string? name, string? color, bool admin, bool moderator = false)
         {
             lock (_gate)
             {
                 ServerRec s = ManagedServerFor(Norm(meName), id);
                 string title = ShortName(name, "role");
                 int next = RolesOf(s.Id).Select(r => r.Position).DefaultIfEmpty(-1).Max() + 1;
-                var r = new RoleRec { Id = NewId("role:"), ServerId = s.Id, Name = title, Color = CleanColor(color), Admin = admin, Position = next, Created = Now() };
+                var r = new RoleRec { Id = NewId("role:"), ServerId = s.Id, Name = title, Color = CleanColor(color), Admin = admin, Moderator = moderator, Position = next, Created = Now() };
                 _roles.Put(r.Id, r);
                 PushServer(s);
                 return RoleView(r);
             }
         }
 
-        public object UpdateRole(string meName, string id, string roleId, string? name, string? color, bool? admin, int? position)
+        public object UpdateRole(string meName, string id, string roleId, string? name, string? color, bool? admin, int? position, bool? moderator = null)
         {
             lock (_gate)
             {
@@ -99,6 +99,7 @@ namespace Recharge.Server
                 if (name is not null) r.Name = ShortName(name, "role");
                 if (color is not null) r.Color = CleanColor(color);
                 if (admin is not null) r.Admin = admin.Value;
+                if (moderator is not null) r.Moderator = moderator.Value;
                 if (position is not null) r.Position = (int)Math.Clamp(position.Value, -1000, 1000);
                 _roles.Put(r.Id, r);
                 PushServer(s);

@@ -441,3 +441,15 @@
 .msg-invite { display: flex; align-items: center; gap: 12px; margin-top: 4px; padding: 10px 12px; max-width: 360px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .msg-invite-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .msg-invite-text span { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* #27: moderation */
+.role-admin-badge.is-mod { color: #4dc8ff; border-color: color-mix(in srgb, #4dc8ff 50%, transparent); }
+.member-pane-badge.is-muted { font-size: 11px; padding: 0 6px; border-radius: 999px; color: #e8c14b; border: 1px solid color-mix(in srgb, #e8c14b 50%, transparent); }
+.member-mod-btn { margin-left: auto; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-dim); cursor: pointer; opacity: 0; }
+.member-pane-row:hover .member-mod-btn, .member-mod-btn:focus-visible { opacity: 1; }
+.member-mod-btn:hover { color: var(--text); background: var(--hover); }
+.mod-form .mod-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mod-log { display: grid; gap: 6px; max-height: 60vh; overflow: auto; }
+.mod-log-row { display: grid; grid-template-columns: 150px 1fr; gap: 2px 10px; font-size: 14px; padding: 4px 0; border-top: 1px solid var(--line); }
+.mod-log-reason { grid-column: 2; }
+.msg-delete-btn.is-mod { color: var(--danger); }

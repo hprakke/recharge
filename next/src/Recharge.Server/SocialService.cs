@@ -38,6 +38,8 @@ namespace Recharge.Server
         private readonly JsonlStore<MemberRoleRec> _memberRoles;
         private readonly JsonlStore<ServerEmojiRec> _serverEmojis;
         private readonly JsonlStore<ArsenalRec> _arsenals;
+        private readonly JsonlStore<ModStateRec> _modStates;
+        private readonly JsonlStore<ModLogRec> _modLog;
         private readonly Dictionary<string, List<MessageRec>> _byConv = new Dictionary<string, List<MessageRec>>(StringComparer.Ordinal);
         private readonly Dictionary<string, Dictionary<int, Live>> _live = new Dictionary<string, Dictionary<int, Live>>(StringComparer.Ordinal);
         private readonly RateLimiter _messageLimit;
@@ -91,6 +93,8 @@ namespace Recharge.Server
             _memberRoles = new JsonlStore<MemberRoleRec>(System.IO.Path.Combine(dir, "memberroles.jsonl"));
             _serverEmojis = new JsonlStore<ServerEmojiRec>(System.IO.Path.Combine(dir, "serveremojis.jsonl"));
             _arsenals = new JsonlStore<ArsenalRec>(System.IO.Path.Combine(dir, "arsenal.jsonl"));
+            _modStates = new JsonlStore<ModStateRec>(System.IO.Path.Combine(dir, "modstates.jsonl"));
+            _modLog = new JsonlStore<ModLogRec>(System.IO.Path.Combine(dir, "modlog.jsonl"));
             Migrate();
             foreach (MessageRec m in _messages.Items.Values.OrderBy(m => m.Id))
             {

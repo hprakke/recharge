@@ -81,7 +81,7 @@ namespace Recharge.Server
             return s;
         }
 
-        private object RoleView(RoleRec r) => new { id = r.Id, name = r.Name, color = r.Color, admin = r.Admin, position = r.Position };
+        private object RoleView(RoleRec r) => new { id = r.Id, name = r.Name, color = r.Color, admin = r.Admin, moderator = r.Moderator, position = r.Position };
 
         private object ServerView(ServerRec s, string me) => new
         {
@@ -89,7 +89,8 @@ namespace Recharge.Server
             icon = IsAvatarName(s.Icon) && File.Exists(Path.Combine(_mediaDir, s.Icon)) ? MediaUrl(s.Icon) : "",
             owner = Display(s.OwnerId), ownerId = s.OwnerId, created = s.Created,
             manage = IsAdmin(s, me),
-            members = s.Members.Select(k => (object)new { username = Display(k), state = MemberState(me, k), admin = IsAdmin(s, k), roles = MemberRoleIds(s.Id, k) }).ToList(),
+            moderate = IsModerator(s, me),
+            members = s.Members.Select(k => (object)new { username = Display(k), state = MemberState(me, k), admin = IsAdmin(s, k), roles = MemberRoleIds(s.Id, k), moderator = IsModerator(s, k), mutedUntil = MutedUntil(s.Id, k) }).ToList(),
             categories = CategoriesOf(s.Id).Select(c => (object)new { id = c.Id, name = c.Name, position = c.Position }).ToList(),
             roles = RolesOf(s.Id).Select(RoleView).ToList(),
             channels = ChannelsOf(s.Id).Select(ChannelView).ToList(),
@@ -243,6 +244,7 @@ namespace Recharge.Server
                 string me = Norm(meName), who = Norm(userName);
                 ServerRec s = ManagedServerFor(me, id);
                 if (s.Members.Contains(who)) throw new SocialException(409, Display(who) + " is already in this server.");
+                if (IsBanned(s.Id, who)) throw new SocialException(403, Display(who) + " is banned from this server.");
                 s.Members = s.Members.Append(who).ToArray();
                 _servers.Put(s.Id, s);
                 GrantServerEmojis(who, s.Id);   // joining unlocks the server's emoji into your arsenal, forever

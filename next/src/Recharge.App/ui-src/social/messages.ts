@@ -16,7 +16,7 @@ import { hubAuthor } from '../community/hubUsers.js';
 import { isVideoPath, libraryRoute, profileRoute } from '../community/format.js';
 import { imagePicker } from '../community/forms.js';
 import type { View } from '../community/forum.js';
-import { socialMediaSrc, loadSocialBase, SocialError, createChannel, createServer, deleteChannel, deleteMessage, editMessage, listEmojis, myArsenal, listServers, react, renameChannel, renameServer, setGroupProfile, socialJson, uploadChatMedia, userPath, createCategory, updateCategory, deleteCategory, createRole, updateRole, deleteRole, setMemberRoles, listServerEmojis, addServerEmoji, removeServerEmoji, type ServerEmoji } from './api.js';
+import { socialMediaSrc, loadSocialBase, SocialError, createChannel, createServer, deleteChannel, deleteMessage, editMessage, listEmojis, myArsenal, listServers, react, renameChannel, renameServer, setGroupProfile, socialJson, uploadChatMedia, userPath, createCategory, updateCategory, deleteCategory, createRole, updateRole, deleteRole, setMemberRoles, moderate, moderationLog, type ModAction, listServerEmojis, addServerEmoji, removeServerEmoji, type ServerEmoji } from './api.js';
 import { handleDelete, handleEdit, handleReaction, openFeed, type FeedEvent } from './events.js';
 import {
   LIM, cleanText, isConvId, messagesRoute, normalizeConversation, normalizeConversations, normalizeFriends, normalizeMessage, normalizeMessages, normalizeServer,
@@ -363,12 +363,13 @@ export function messagesView(initialUser?: string): View {
     }
     const manage = s.manage;
     const title = h('div', { className: 'conv-titlebar channel-serverbar' }, h('h2', { className: 'conv-title', text: s.name }));
-    if (manage) {
+    if (manage || s.moderate) {
       const actions = h('div', { className: 'conv-title-actions' });
-      actions.append(
+      if (manage) actions.append(
         iconButton('New category', icon('plus', 16), () => newCategory(s), 'channel-head-btn'),
         iconButton('Server settings', icon('settings', 16), () => openServerSettings(s), 'channel-head-btn'),
       );
+      if (s.moderate) actions.append(iconButton('Moderation log', icon('shield', 16), () => openModLog(s), 'channel-head-btn'));
       title.appendChild(actions);
     }
     channelHead.append(title, h('div', { className: 'channel-sub dim', text: s.members.length + (s.members.length === 1 ? ' member' : ' members') }));
@@ -482,6 +483,13 @@ export function messagesView(initialUser?: string): View {
           h('span', { className: 'member-pane-av' }, userAvatar(m.username, 28), h('span', { className: 'presence-dot member-pane-dot is-' + m.state })), nm);
         if (m.username.toLowerCase() === s.owner.toLowerCase()) row.appendChild(h('span', { className: 'role-admin-badge member-pane-badge', text: 'owner' }));
         else if (m.admin) row.appendChild(h('span', { className: 'role-admin-badge member-pane-badge', text: 'admin' }));
+        else if (m.moderator) row.appendChild(h('span', { className: 'role-admin-badge member-pane-badge is-mod', text: 'mod' }));
+        if ((m.mutedUntil || 0) > Date.now()) row.appendChild(h('span', { className: 'member-pane-badge is-muted', text: 'timed out', title: 'Until ' + new Date(m.mutedUntil || 0).toLocaleString() }));
+        if (canModerate(s, m)) {
+          const modBtn = h('button', { className: 'member-mod-btn', title: 'Moderate ' + m.username, attrs: { type: 'button', 'aria-label': 'Moderate ' + m.username } }, icon('shield', 14));
+          modBtn.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); openModActions(s, m); });
+          row.appendChild(modBtn);
+        }
         memberPane.appendChild(row);
       }
     }
@@ -635,6 +643,80 @@ export function messagesView(initialUser?: string): View {
     return h('section', { className: 'settings-section' }, h('h3', { className: 'settings-h', text: title }), ...children);
   }
 
+  // ---- moderation (#27) ----
+  /** Whether I may act on this member: I moderate here, they aren't me or the owner, and (unless I'm an admin) not staff. */
+  function canModerate(s: Server, m: Member): boolean {
+    if (!s.moderate) return false;
+    const who = m.username.toLowerCase();
+    if (who === me.toLowerCase() || who === s.owner.toLowerCase()) return false;
+    if (s.owner.toLowerCase() === me.toLowerCase()) return true;
+    return s.manage ? !m.admin : !m.moderator;
+  }
+
+  /** A message in a server channel that I may delete as a moderator (the server has the last word). */
+  function canModDelete(m: { from: string }): boolean {
+    if (!current) return false;
+    const s = serverOfChannel(current);
+    if (!s || !s.moderate) return false;
+    const author = s.members.find((x) => x.username.toLowerCase() === m.from.toLowerCase());
+    return author ? canModerate(s, author) : true;
+  }
+
+  function openModActions(s: Server, m: Member): void {
+    const reason = h('input', { className: 'input', attrs: { type: 'text', placeholder: 'Reason (shown to them and in the log)', maxlength: '300', 'aria-label': 'Reason' } }) as HTMLInputElement;
+    const err = h('p', { className: 'form-error', attrs: { role: 'alert' }, hidden: true });
+    let overlay: HTMLElement | null = null;
+    const act = (action: ModAction, minutes = 0, label: string = action): void => {
+      moderate(s.id, action, m.username, reason.value.trim(), minutes).then(() => {
+        toast(m.username + ': ' + label, 'success');
+        if (overlay) closeModal(overlay);
+        void loadServers().then(() => { if (activeServerId === s.id) paintMemberPane(); });
+      }).catch((x) => { err.hidden = false; err.textContent = describeError(x); });
+    };
+    const muted = (m.mutedUntil || 0) > Date.now();
+    const timeouts = h('div', { className: 'mod-row' },
+      h('span', { className: 'dim', text: 'Time out:' }),
+      button('5 min', { kind: 'ghost', onClick: () => act('timeout', 5, 'timed out for 5 minutes') }),
+      button('1 hour', { kind: 'ghost', onClick: () => act('timeout', 60, 'timed out for an hour') }),
+      button('1 day', { kind: 'ghost', onClick: () => act('timeout', 1440, 'timed out for a day') }),
+      ...(muted ? [button('Lift', { kind: 'secondary', onClick: () => act('timeout', 0, 'timeout lifted') })] : []));
+    const removal = h('div', { className: 'mod-row' },
+      button('Kick', { kind: 'secondary', onClick: () => act('kick', 0, 'kicked') }),
+      button('Ban', { kind: 'danger', onClick: () => act('ban', 0, 'banned') }));
+    const body = h('div', { className: 'group-form mod-form' },
+      h('p', { className: 'dim', text: 'Kick removes them (they can be added back). Ban removes them and keeps them out. A timeout stops them sending in this server.' }),
+      reason, timeouts, removal, err);
+    overlay = modal({ title: 'Moderate ' + m.username, body, actions: [{ label: 'Close' }] });
+  }
+
+  function openModLog(s: Server): void {
+    const body = h('div', { className: 'mod-log' }, h('p', { className: 'dim', text: 'Loading…' }));
+    const paint = (): void => {
+      moderationLog(s.id).then((data) => {
+        body.replaceChildren();
+        body.appendChild(h('h3', { className: 'settings-h', text: 'Banned (' + data.bans.length + ')' }));
+        if (!data.bans.length) body.appendChild(h('p', { className: 'dim', text: 'Nobody is banned.' }));
+        for (const b of data.bans) {
+          body.appendChild(h('div', { className: 'settings-list-row' },
+            h('span', { text: b.username }), h('span', { className: 'dim', text: b.reason }),
+            button('Unban', { kind: 'ghost', onClick: () => moderate(s.id, 'unban', b.username).then(paint).catch((x) => toast(describeError(x), 'error')) })));
+        }
+        body.appendChild(h('h3', { className: 'settings-h', text: 'Log' }));
+        if (!data.log.length) body.appendChild(h('p', { className: 'dim', text: 'No moderation yet.' }));
+        const VERB: Record<string, string> = { kick: 'kicked', ban: 'banned', unban: 'unbanned', timeout: 'timed out', untimeout: 'lifted the timeout of', delete: 'deleted a message by' };
+        for (const e of data.log) {
+          const line = h('div', { className: 'mod-log-row' },
+            h('span', { className: 'dim mod-log-when', text: new Date(e.ts).toLocaleString() }),
+            h('span', { text: e.by + ' ' + (VERB[e.action] || e.action) + ' ' + e.target + (e.action === 'timeout' && e.until ? ' until ' + new Date(e.until).toLocaleString() : '') }),
+            e.reason ? h('span', { className: 'dim mod-log-reason', text: '“' + e.reason + '”' }) : h('span'));
+          body.appendChild(line);
+        }
+      }).catch((x) => { body.replaceChildren(h('p', { className: 'form-error', text: describeError(x) })); });
+    };
+    modal({ title: s.name + ' — moderation', body, actions: [{ label: 'Done' }] });
+    paint();
+  }
+
   function editRole(s: Server, role: Role | null, done: () => void): void {
     const name = h('input', { className: 'input', attrs: { type: 'text', placeholder: 'Role name', 'aria-label': 'Role name', maxlength: '40', autocomplete: 'off' } });
     name.value = role ? role.name : '';
@@ -644,6 +726,8 @@ export function messagesView(initialUser?: string): View {
     noColor.checked = !!role && !role.color;
     const admin = h('input', { attrs: { type: 'checkbox' } });
     admin.checked = !!role && role.admin;
+    const moderator = h('input', { attrs: { type: 'checkbox' } });
+    moderator.checked = !!role && !!role.moderator;
     const err = h('p', { className: 'form-error', attrs: { role: 'alert' }, hidden: true });
     let busy = false;
     const body = h('div', { className: 'group-form' },
@@ -651,6 +735,7 @@ export function messagesView(initialUser?: string): View {
       h('label', { className: 'settings-check' }, color, h('span', { text: 'Name colour' })),
       h('label', { className: 'settings-check' }, noColor, h('span', { text: 'No colour' })),
       h('label', { className: 'settings-check' }, admin, h('span', { text: 'Admin — can manage this server' })),
+      h('label', { className: 'settings-check' }, moderator, h('span', { text: 'Moderator — can kick, ban, time out and delete messages' })),
       err);
     const overlay = modal({
       title: role ? 'Edit role' : 'New role', body,
@@ -660,7 +745,7 @@ export function messagesView(initialUser?: string): View {
           if (!nm) { err.hidden = false; err.textContent = 'Give it a name.'; return false; }
           if (busy) return false; busy = true; closeModal(overlay);
           const col = noColor.checked ? '' : color.value;
-          const p = role ? updateRole(s.id, role.id, { name: nm, color: col, admin: admin.checked }) : createRole(s.id, nm, col, admin.checked);
+          const p = role ? updateRole(s.id, role.id, { name: nm, color: col, admin: admin.checked, moderator: moderator.checked }) : createRole(s.id, nm, col, admin.checked, moderator.checked);
           p.then(done).catch((x) => toast('Could not save role: ' + describeError(x), 'error'));
           return false;
         },
@@ -709,7 +794,7 @@ export function messagesView(initialUser?: string): View {
         if (r.color) chip.style.color = r.color;
         rolesBox.appendChild(h('div', { className: 'settings-list-row' },
           chip,
-          r.admin ? h('span', { className: 'role-admin-badge', text: 'admin' }) : h('span'),
+          r.admin ? h('span', { className: 'role-admin-badge', text: 'admin' }) : r.moderator ? h('span', { className: 'role-admin-badge is-mod', text: 'mod' }) : h('span'),
           h('div', { className: 'settings-row-actions' },
             button('Edit', { kind: 'ghost', onClick: () => editRole(s, r, refresh) }),
             button('Delete', { kind: 'ghost', onClick: () => deleteRole(s.id, r.id).then(refresh).catch((x) => toast('Could not delete role: ' + describeError(x), 'error')) }))));
@@ -1323,7 +1408,7 @@ export function messagesView(initialUser?: string): View {
   async function removeMessage(id: number): Promise<void> {
     if (!current) return;
     const prev = thread.find((m) => m.id === id);
-    if (!prev || !isMine(prev, me) || (prev.deletedAt || 0) > 0) return;
+    if (!prev || !(isMine(prev, me) || canModDelete(prev)) || (prev.deletedAt || 0) > 0) return;
     if (editing && editing.id === id) { editing = null; editFocusId = null; }
     const key = pathKey(findEntry(entries, current), current);
     thread = applyDelete(thread, id, Date.now());
@@ -1478,6 +1563,11 @@ export function messagesView(initialUser?: string): View {
         edit.addEventListener('click', () => startEdit(m));
         wrap.appendChild(edit);
         const del = h('button', { className: 'msg-delete-btn', title: 'Delete', attrs: { type: 'button', 'aria-label': 'Delete message' } }, h('span', { attrs: { 'aria-hidden': 'true' }, text: '✕' }));
+        del.addEventListener('click', () => askDelete(m));
+        wrap.appendChild(del);
+      } else if (canModDelete(m)) {
+        // #27: a moderator removes someone else's message in a server channel
+        const del = h('button', { className: 'msg-delete-btn is-mod', title: 'Delete (moderator)', attrs: { type: 'button', 'aria-label': 'Delete message as moderator' } }, h('span', { attrs: { 'aria-hidden': 'true' }, text: '✕' }));
         del.addEventListener('click', () => askDelete(m));
         wrap.appendChild(del);
       }

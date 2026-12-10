@@ -119,8 +119,34 @@ namespace Recharge.Server
         /// <summary>A #rrggbb colour, or "" for none.</summary>
         public string Color { get; set; } = "";
         public bool Admin { get; set; }
+        /// <summary>#27: members wearing this role can kick, ban, time out and delete messages (not act on admins or other moderators).</summary>
+        public bool Moderator { get; set; }
         public int Position { get; set; }
         public long Created { get; set; }
+    }
+
+    /// <summary>#27: a user's standing in one server (ban, timeout); keyed "serverId|userId".</summary>
+    public sealed class ModStateRec
+    {
+        public string ServerId { get; set; } = "";
+        public string UserId { get; set; } = "";
+        public bool Banned { get; set; }
+        public string Reason { get; set; } = "";
+        /// <summary>Unix ms until which the user can't send in this server's channels; 0 for none.</summary>
+        public long MutedUntil { get; set; }
+    }
+
+    /// <summary>#27: one moderation action, for the server's audit log.</summary>
+    public sealed class ModLogRec
+    {
+        public string Id { get; set; } = "";
+        public string ServerId { get; set; } = "";
+        public string Action { get; set; } = "";
+        public string Target { get; set; } = "";
+        public string By { get; set; } = "";
+        public string Reason { get; set; } = "";
+        public long Until { get; set; }
+        public long Ts { get; set; }
     }
 
     /// <summary>One member's role assignments in a server; keyed "serverId|userId".</summary>
