@@ -271,7 +271,10 @@ namespace Recharge.App.Social
                     try
                     {
                         if (JsonReader.Parse(Encoding.UTF8.GetString(message.ToArray())) is JsonObject frame &&
-                            frame["type"] is JsonString type && type.Value == "voice.state")
+                            frame["type"] is JsonString type && (type.Value == "voice.state"
+                                || type.Value.StartsWith("amp.", StringComparison.Ordinal)
+                                // #29: a refused Amplifier frame (room closed/full) comes back as an error carrying its ref
+                                || (type.Value == "error" && frame["ref"] is JsonString r && r.Value.StartsWith("amp-", StringComparison.Ordinal))))
                         {
                             Append(frame);
                         }

@@ -15,6 +15,9 @@ import { backgroundPanel, brushPicker, layersPanel, propertiesPanel, rulesPanel,
 import { TOOLS } from '../amp/tools/index.js';
 import { clearPreviewCache } from '../amp/preview.js';
 import type { PageModule } from '../router.js';
+import { currentUser } from '../account/session.js';
+import { LiveRoom } from '../amp/collab/social.js';
+import { peerColor as peerColorOf } from '../amp/collab/session.js';
 
 // The Amplifier is beta-only for now: on the stable channel it shows a "coming soon" dialog instead of opening.
 // Fails open (editor shown) if the channel can't be read, so beta is never blocked by a transient error.
@@ -77,6 +80,8 @@ export const ampPage: PageModule = {
     const saveButton = h('button', { className: 'btn btn-primary amp-save', attrs: { type: 'button', title: 'Save (Ctrl+S)' } }, h('span', { text: 'Save' }));
     const backButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button' } }, h('span', { text: 'Back' }));
     const loadButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button', title: 'Open a saved map' } }, h('span', { text: 'Load map' }));
+    const coButton = h('button', { className: 'btn btn-ghost amp-co-btn', attrs: { type: 'button', title: 'Edit this map live with friends' } }, h('span', { text: 'Co-edit' }));
+    const roomChip = h('div', { className: 'amp-room', hidden: true });
 
     const editor = new AmpEditor(canvas, opened.map, atlas);
     const markDirty = (): void => { dirty = true; status.textContent = 'Unsaved changes'; };
@@ -97,7 +102,7 @@ export const ampPage: PageModule = {
 
     const side = h('div', { className: 'amp-side' }, picker.el);
     const inspector = h('div', { className: 'amp-inspector' }, props.el, layers.el, backdrop.el, rules.el);
-    const top = h('div', { className: 'amp-bar' }, backButton, nameInput, undoButton, redoButton, fitButton, h('span', { className: 'amp-spacer' }), status, loadButton, testButton, uploadButton, saveButton);
+    const top = h('div', { className: 'amp-bar' }, backButton, nameInput, undoButton, redoButton, fitButton, h('span', { className: 'amp-spacer' }), roomChip, status, coButton, loadButton, testButton, uploadButton, saveButton);
     const body = h('div', { className: 'amp-body' }, tools.el, canvas, inspector, side);
     const root = h('div', { className: 'amp-root' }, top, body, bar.el);
     document.body.appendChild(root);
@@ -247,10 +252,95 @@ export const ampPage: PageModule = {
       editor.redraw();
     }
     refresh();
+    // #29/#30: co-editing. A room on the social server; edits and cursors go live, joiners start from the host's map.
+    let live: LiveRoom | null = null;
+    const peerLayer = h('div', { className: 'amp-peers', attrs: { 'aria-hidden': 'true' } });
+    document.body.appendChild(peerLayer);
+    let peerTimer = 0;
+    const paintPeers = (): void => {
+      if (!live) { peerLayer.replaceChildren(); return; }
+      const r = canvas.getBoundingClientRect();
+      const nodes: HTMLElement[] = [];
+      for (const p of live.session.livePeers()) {
+        const [sx, sy] = editor.camera.toScreen(p.x, p.y);
+        if (sx < 0 || sy < 0 || sx > r.width || sy > r.height) continue;
+        const dot = h('div', { className: 'amp-peer', attrs: { style: 'left:' + (r.left + sx) + 'px;top:' + (r.top + sy) + 'px;--peer:' + p.color } });
+        dot.appendChild(h('span', { className: 'amp-peer-name', text: p.name }));
+        nodes.push(dot);
+      }
+      peerLayer.replaceChildren(...nodes);
+    };
+    const stopPeers = (): void => { window.clearInterval(peerTimer); peerTimer = 0; peerLayer.remove(); };
+    const paintRoom = (): void => {
+      coButton.hidden = !!live;
+      roomChip.hidden = !live;
+      if (!live) { roomChip.replaceChildren(); return; }
+      const room = live;
+      const code = h('button', { className: 'amp-room-code', attrs: { type: 'button', title: 'Copy the room code' }, text: room.code });
+      code.addEventListener('click', () => { void navigator.clipboard?.writeText(room.code).then(() => toast('Room code copied', 'success'), () => undefined); });
+      const people = h('span', { className: 'amp-room-people' });
+      for (const name of room.session.members) {
+        const chip = h('span', { className: 'amp-room-person', text: name, attrs: { style: '--peer:' + (name.toLowerCase() === room.session.me.toLowerCase() ? 'var(--green)' : peerColorOf(name)) } });
+        people.appendChild(chip);
+      }
+      const leave = h('button', { className: 'btn btn-ghost', attrs: { type: 'button' }, text: room.isHost ? 'End' : 'Leave' });
+      leave.addEventListener('click', () => { void room.leave(); live = null; paintRoom(); paintPeers(); status.textContent = room.isHost ? 'Room closed' : 'Left the room'; });
+      roomChip.replaceChildren(h('span', { className: 'amp-room-label', text: room.isHost ? 'Hosting' : 'Co-editing' }), code, people, leave);
+    };
+    const roomHost = {
+      map: () => editor.map,
+      setMap: (m: AmpMap) => { editor.setMap(m); nameInput.value = m.name; editor.fit(); },
+      changed: () => { paintRoom(); markDirty(); },
+      closed: (reason: string) => { live = null; paintRoom(); paintPeers(); toast(reason, 'error'); },
+    };
+    const startLive = (room: LiveRoom): void => {
+      live = room;
+      paintRoom();
+      window.clearInterval(peerTimer);
+      peerTimer = window.setInterval(paintPeers, 60);
+    };
+    canvas.addEventListener('pointermove', (e) => {
+      if (!live) return;
+      const r = canvas.getBoundingClientRect();
+      const [x, y] = editor.camera.toLevel(e.clientX - r.left, e.clientY - r.top);
+      live.pointer(x, y);
+    });
+    coButton.addEventListener('click', () => {
+      const me = currentUser()?.username;
+      if (!me) { toast('Sign in to co-edit maps.', 'error'); return; }
+      const input = h('input', { className: 'amp-room-input', attrs: { type: 'text', placeholder: 'Room code', maxlength: '10', spellcheck: 'false', 'aria-label': 'Room code' } }) as HTMLInputElement;
+      const body = h('div', { className: 'amp-co-dialog' },
+        h('p', { text: 'Host a room for this map and give friends its code, or join a friend\'s room. Everyone edits the same map live; each person saves their own copy. Joining replaces the map open here, so save it first.' }),
+        input);
+      modal({
+        title: 'Co-edit',
+        body,
+        actions: [
+          { label: 'Join', kind: 'secondary', onClick: () => {
+            const code = input.value.trim().toUpperCase();
+            if (!/^[A-Z2-9]{10}$/.test(code)) { toast('A room code is 10 letters and digits.', 'error'); return false; }
+            void LiveRoom.join(me, code, roomHost).then((room) => { startLive(room); status.textContent = 'Joining ' + code + '…'; },
+              (error) => toast('Could not join: ' + describeError(error), 'error'));
+            return undefined;
+          } },
+          { label: 'Host a room', kind: 'primary', onClick: () => {
+            void LiveRoom.host(me, nameInput.value.trim() || 'Untitled map', roomHost).then((room) => {
+              startLive(room);
+              void navigator.clipboard?.writeText(room.code).catch(() => undefined);
+              toast('Room ' + room.code + ' is open (code copied). Friends join with Co-edit → Join.', 'success');
+            }, (error) => toast('Could not open a room: ' + describeError(error), 'error'));
+            return undefined;
+          } },
+        ],
+      });
+    });
+
     // handles for tests and headless snapshots
     (window as unknown as { __amp?: unknown }).__amp = { editor, save, refresh, testInGame };
 
     teardown = () => {
+      void live?.leave();
+      stopPeers();
       closeLoadMenu();
       window.removeEventListener('keydown', onKey);
       editor.dispose();

@@ -30,6 +30,12 @@ feature code (`Library/`, `Settings/`, …) or `HubClient` (HTTP to the hub).
 game connection; inside the game `RechargeLoaderBootstrap` connects with `LinkClient`, and modules (`NetLink`, `SkinsModule`)
 exchange intents/state over it.
 
+**Amplifier co-editing (#29/#30):** `ui-src/amp/collab/session.ts` (pure: batches the map's `(layer, key, value)` changes,
+applies others' without touching undo, cursors, authors) and `collab/social.ts` (transport). Rooms are in-memory on
+`Recharge.Server` (`AmpRooms.cs`): `POST/DELETE /api/amp/rooms[/<code>]`, `PUT/GET .../snapshot` for the whole map, and
+`amp.join/leave/ops/cursor` socket frames relayed to the room. `SocialHub` passes `amp.*` frames through to the UI feed.
+Socket frames are capped at 16 KB and ~10/s per connection, so ops go in ≤12 KB batches, at most 2 per 300 ms flush.
+
 ### Project layers (`next/src`)
 
 | Layer | Projects | Target |

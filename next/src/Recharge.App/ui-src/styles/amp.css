@@ -89,3 +89,16 @@ select.amp-wide { margin-top: 0; }
 .node-del { width: 28px; flex: none; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--danger, #e0736a); cursor: pointer; }
 .node-color { width: 46px; height: 30px; flex: none; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); cursor: pointer; }
 .node-errors { color: var(--danger, #e0736a); font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+
+/* #29/#30: co-editing - room chip in the bar, other editors' cursors over the canvas. */
+.amp-room { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.amp-room[hidden] { display: none; }
+.amp-room-label { color: var(--text-dim); font-size: 14px; }
+.amp-room-code { font: inherit; font-family: var(--mono, monospace); letter-spacing: 2px; padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--green); cursor: copy; }
+.amp-room-people { display: flex; gap: 4px; overflow: hidden; }
+.amp-room-person { padding: 1px 8px; border-radius: 999px; font-size: 13px; white-space: nowrap; color: #0c1a10; background: var(--peer); }
+.amp-peers { position: fixed; inset: 0; pointer-events: none; z-index: 40; }
+.amp-peer { position: fixed; width: 12px; height: 12px; margin: -2px 0 0 -2px; border-radius: 2px 50% 50% 50%; background: var(--peer); box-shadow: 0 0 0 2px #0c1a10; transition: left 120ms linear, top 120ms linear; }
+.amp-peer-name { position: absolute; left: 14px; top: 10px; padding: 0 6px; border-radius: 4px; font-size: 12px; white-space: nowrap; color: #0c1a10; background: var(--peer); }
+.amp-co-dialog { display: flex; flex-direction: column; gap: 10px; max-width: 420px; }
+.amp-room-input { font: inherit; font-family: var(--mono, monospace); letter-spacing: 3px; text-transform: uppercase; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); }

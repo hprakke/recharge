@@ -56,6 +56,10 @@ namespace Recharge.Server
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
         private readonly object _connLock = new object();
         private readonly Dictionary<string, List<Conn>> _conns = new Dictionary<string, List<Conn>>(StringComparer.Ordinal);
+        // #29/#30: socket connections by id (for Amplifier co-editing relays) and the rooms themselves.
+        private readonly Dictionary<int, Conn> _connById = new Dictionary<int, Conn>();
+        private AmpRooms? _ampRooms;
+        private AmpRooms Amp => _ampRooms ??= new AmpRooms(_o.Clock);
         private readonly object _voiceLock = new object();
         private readonly Dictionary<string, Dictionary<int, VoiceMember>> _voice = new Dictionary<string, Dictionary<int, VoiceMember>>(StringComparer.Ordinal);
         private readonly RateLimiter _apiLimit;
@@ -403,6 +407,11 @@ namespace Recharge.Server
             }
             if (seg.Length < 2 || seg[0] != "api") throw new SocialException(404, "Not found.");
             _apiLimit.Hit(SocialService.Norm(me), "You are making requests too fast.");
+            if (seg[1] == "amp")
+            {
+                await AmpApi(ctx, method, seg, me).ConfigureAwait(false);
+                return;
+            }
             if (seg[1] == "voice")
             {
                 await VoiceApi(ctx, method, seg, me).ConfigureAwait(false);
@@ -710,6 +719,7 @@ namespace Recharge.Server
             {
                 if (!_conns.TryGetValue(key, out List<Conn>? list)) _conns[key] = list = new List<Conn>();
                 list.Add(conn);
+                _connById[conn.Id] = conn;
             }
             Task pump = Task.Run(() => SendPump(conn, ws));
             try { await ReceiveLoop(conn, ws, user).ConfigureAwait(false); }
@@ -722,8 +732,10 @@ namespace Recharge.Server
                         list.Remove(conn);
                         if (list.Count == 0) _conns.Remove(key);
                     }
+                    _connById.Remove(conn.Id);
                 }
                 LeaveAllVoice(conn);
+                foreach (string room in Amp.Leave(conn.Id)) BroadcastAmpRoster(room);
                 conn.Out.Writer.TryComplete();
                 Service.Disconnect(user.Username, conn.Id);
                 try { ws.Abort(); } catch (ObjectDisposedException) { }
@@ -746,6 +758,107 @@ namespace Recharge.Server
         }
 
         private void Send(Conn conn, object payload) => conn.Out.Writer.TryWrite(JsonSerializer.Serialize(payload, ApiJson));
+
+        // ---- Amplifier co-editing rooms (#29/#30, ephemeral) ----
+
+        private void SendTo(IEnumerable<int> connIds, object payload)
+        {
+            List<Conn> targets;
+            lock (_connLock) targets = connIds.Select(id => _connById.TryGetValue(id, out Conn? c) ? c : null).Where(c => c is not null).Select(c => c!).ToList();
+            foreach (Conn c in targets) Send(c, payload);
+        }
+
+        private void BroadcastAmpRoster(string code)
+        {
+            AmpRooms.Roster? r = Amp.RosterOf(code);
+            if (r is null) return;
+            SendTo(r.Conns, new { type = "amp.roster", room = r.Code, owner = r.Owner, mapName = r.MapName, members = r.Members, authors = r.Authors });
+        }
+
+        private void AmpFrame(Conn conn, HubUser user, JsonElement msg, string? reference)
+        {
+            string type = Str(msg, "type") ?? "";
+            string code = Str(msg, "room") ?? "";
+            if (!AmpRooms.IsCode(code)) throw new SocialException(400, "That room code isn't valid.");
+            switch (type)
+            {
+                case "amp.join":
+                {
+                    AmpRooms.JoinResult result = Amp.Join(code, conn.Id, user.Username);
+                    if (result == AmpRooms.JoinResult.NoRoom) throw new SocialException(404, "That editing room is closed.");
+                    if (result == AmpRooms.JoinResult.Full) throw new SocialException(409, "That editing room is full.");
+                    Send(conn, new { type = "amp.joined", @ref = reference, room = code });
+                    BroadcastAmpRoster(code);
+                    break;
+                }
+                case "amp.leave":
+                    foreach (string room in Amp.Leave(conn.Id, code)) BroadcastAmpRoster(room);
+                    break;
+                case "amp.ops":
+                {
+                    if (!msg.TryGetProperty("ops", out JsonElement ops) || ops.ValueKind != JsonValueKind.Array) return;
+                    bool newAuthor = !(Amp.RosterOf(code)?.Authors.Contains(user.Username, StringComparer.OrdinalIgnoreCase) ?? true);
+                    List<int>? others = Amp.Relay(code, conn.Id, isEdit: true);
+                    if (others is null) return;
+                    SendTo(others, new { type = "amp.ops", room = code, from = user.Username, ops });
+                    if (newAuthor) BroadcastAmpRoster(code);
+                    break;
+                }
+                case "amp.cursor":
+                {
+                    List<int>? others = Amp.Relay(code, conn.Id, isEdit: false);
+                    if (others is null) return;
+                    double x = msg.TryGetProperty("x", out JsonElement xe) && xe.ValueKind == JsonValueKind.Number ? xe.GetDouble() : 0;
+                    double y = msg.TryGetProperty("y", out JsonElement ye) && ye.ValueKind == JsonValueKind.Number ? ye.GetDouble() : 0;
+                    if (!double.IsFinite(x) || !double.IsFinite(y)) return;
+                    SendTo(others, new { type = "amp.cursor", room = code, from = user.Username, x, y });
+                    break;
+                }
+            }
+        }
+
+        private async Task AmpApi(HttpListenerContext ctx, string method, string[] seg, string me)
+        {
+            // POST /api/amp/rooms {mapName}            -> {room}
+            // PUT  /api/amp/rooms/<code>/snapshot {map} -> {rev}
+            // GET  /api/amp/rooms/<code>/snapshot      -> {map, rev, authors}
+            // DELETE /api/amp/rooms/<code>             -> {ok}
+            if (seg.Length == 3 && seg[2] == "rooms" && method == "POST")
+            {
+                JsonElement body = await ReadBody(ctx.Request).ConfigureAwait(false);
+                string? code = Amp.Create(me, Str(body, "mapName") ?? "");
+                if (code is null) throw new SocialException(429, "You have too many editing rooms open. Close one first.");
+                await Reply(ctx, 200, new { room = code }).ConfigureAwait(false);
+                return;
+            }
+            if (seg.Length < 4 || seg[2] != "rooms" || !AmpRooms.IsCode(seg[3])) throw new SocialException(404, "Not found.");
+            string room = seg[3];
+            if (seg.Length == 5 && seg[4] == "snapshot" && method == "PUT")
+            {
+                JsonElement body = await ReadBody(ctx.Request, AmpRooms.MaxSnapshotChars * 2L).ConfigureAwait(false);
+                string map = Str(body, "map") ?? "";
+                long rev = Amp.PutSnapshot(room, me, map);
+                if (rev < 0) throw new SocialException(403, "You can't update that editing room.");
+                await Reply(ctx, 200, new { rev }).ConfigureAwait(false);
+                return;
+            }
+            if (seg.Length == 5 && seg[4] == "snapshot" && method == "GET")
+            {
+                var snap = Amp.GetSnapshot(room, me);
+                if (snap is null) throw new SocialException(404, "That editing room has no map yet.");
+                await Reply(ctx, 200, new { map = snap.Value.Json, rev = snap.Value.Rev, authors = snap.Value.Authors }).ConfigureAwait(false);
+                return;
+            }
+            if (seg.Length == 4 && method == "DELETE")
+            {
+                List<int>? members = Amp.Close(room, me);
+                if (members is null) throw new SocialException(403, "Only the host can close that editing room.");
+                SendTo(members, new { type = "amp.closed", room });
+                await Reply(ctx, 200, new { ok = true }).ConfigureAwait(false);
+                return;
+            }
+            throw new SocialException(404, "Not found.");
+        }
 
         // ---- voice rosters (ephemeral) ----
 
@@ -978,6 +1091,12 @@ namespace Recharge.Server
                         break;
                     case "call.decline":
                         CallDecline(conn, user, msg);
+                        break;
+                    case "amp.join":
+                    case "amp.leave":
+                    case "amp.ops":
+                    case "amp.cursor":
+                        AmpFrame(conn, user, msg, reference);
                         break;
                 }
             }

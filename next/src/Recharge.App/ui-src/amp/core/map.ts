@@ -16,6 +16,8 @@ export class AmpMap {
   parallax = true;
   /** Group ids that start hidden in the game (a Show / Toggle trigger reveals them). Saved as the file's `hiddenGroups`. */
   hiddenGroups: string[] = [];
+  /** #30: everyone who has edited this map (co-editing adds the people who edited with you). Saved as the file's `amp.authors`. */
+  authors: string[] = [];
   /** The loaded file, kept so what the Amplifier does not edit (player rules, music, other objects) is saved back untouched. */
   raw: Json | null = null;
   private listeners: MapListener[] = [];

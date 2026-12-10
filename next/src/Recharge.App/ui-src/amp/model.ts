@@ -69,7 +69,20 @@ export function toMapJson(map: AmpMap): Json {
     if (data.size === 0) continue;
     ampLayers[id] = [...data.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   }
-  out.amp = { version: FORMAT, layerDefs: map.layerDefs, backdrop: map.backdrop, parallax: map.parallax, ...(map.hiddenGroups.length ? { hiddenGroups: map.hiddenGroups } : {}), ...(Object.keys(sink.nodeDefs).length ? { nodeDefs: sink.nodeDefs } : {}), layers: ampLayers };
+  out.amp = { version: FORMAT, layerDefs: map.layerDefs, backdrop: map.backdrop, parallax: map.parallax, ...(map.hiddenGroups.length ? { hiddenGroups: map.hiddenGroups } : {}), ...(map.authors.length ? { authors: map.authors } : {}), ...(Object.keys(sink.nodeDefs).length ? { nodeDefs: sink.nodeDefs } : {}), layers: ampLayers };
+  return out;
+}
+
+/** #30: add names to an author list: strings only, trimmed, at most 40 chars, no case-insensitive repeats, at most 32. */
+export function mergeAuthors(into: string[], add: unknown[]): string[] {
+  const out = [...into];
+  for (const a of add) {
+    if (typeof a !== 'string') continue;
+    const name = a.trim().slice(0, 40);
+    if (!name || out.some((o) => o.toLowerCase() === name.toLowerCase())) continue;
+    if (out.length >= 32) break;
+    out.push(name);
+  }
   return out;
 }
 
@@ -82,6 +95,8 @@ export function fromMapJson(json: Json): AmpMap {
   if (amp?.nodeDefs) registerNodeDefs(amp.nodeDefs);
   if (amp && typeof amp.backdrop === 'string' && BACKDROPS.some((b) => b.id === amp.backdrop)) map.backdrop = amp.backdrop;
   if (amp && typeof amp.parallax === 'boolean') map.parallax = amp.parallax;
+  const authors = (amp as { authors?: unknown } | undefined)?.authors;
+  if (Array.isArray(authors)) map.authors = mergeAuthors([], authors);
   if (amp && Array.isArray(amp.hiddenGroups)) map.hiddenGroups = amp.hiddenGroups.filter((g): g is string => typeof g === 'string' && g.length > 0);
   if (amp?.layers && typeof amp.layers === 'object') {
     // version 2 and 3: every data layer of a known content type, as saved
