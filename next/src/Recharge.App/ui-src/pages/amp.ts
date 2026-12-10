@@ -35,6 +35,12 @@ interface SaveResult { id: string }
 
 let teardown: (() => void) | null = null;
 
+/** A social server without co-editing rooms answers 404: say that plainly instead of "Not found". */
+function coEditError(error: unknown): string {
+  const text = describeError(error);
+  return /not found|404/i.test(text) ? "Co-editing isn't available on the Recharge server yet." : 'Co-edit failed: ' + text;
+}
+
 async function open(id: string | undefined): Promise<{ map: AmpMap; id: string | null }> {
   if (!id || id === 'new') return { map: emptyMap(), id: null };
   if (id === 'demo' || id === 'demo-play') return { map: demoMap(), id: null };
@@ -328,7 +334,7 @@ export const ampPage: PageModule = {
             const code = input.value.trim().toUpperCase();
             if (!/^[A-Z2-9]{10}$/.test(code)) { toast('A room code is 10 letters and digits.', 'error'); return false; }
             void LiveRoom.join(me, code, roomHost).then((room) => { startLive(room); status.textContent = 'Joining ' + code + '…'; },
-              (error) => toast('Could not join: ' + describeError(error), 'error'));
+              (error) => toast(coEditError(error), 'error'));
             return undefined;
           } },
           { label: 'Host a room', kind: 'primary', onClick: () => {
@@ -336,7 +342,7 @@ export const ampPage: PageModule = {
               startLive(room);
               void navigator.clipboard?.writeText(room.code).catch(() => undefined);
               toast('Room ' + room.code + ' is open (code copied). Friends join with Co-edit → Join.', 'success');
-            }, (error) => toast('Could not open a room: ' + describeError(error), 'error'));
+            }, (error) => toast(coEditError(error), 'error'));
             return undefined;
           } },
         ],
