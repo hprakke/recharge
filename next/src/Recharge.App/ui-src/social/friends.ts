@@ -13,6 +13,7 @@ import { profileRoute } from '../community/format.js';
 import type { View } from '../community/forum.js';
 import { socialJson, userPath } from './api.js';
 import { feedConnected, openFeed, type FeedEvent } from './events.js';
+import { joinLobby, parseJoin } from './invites.js';
 import { isJoinable, messagesRoute, normalizeFriends, presenceLabel, stateOf, validateUsername, type Friend, type FriendsData } from './model.js';
 
 /** The person's own picture and frame, at list size: the hub's record (picture, frame) with their profile look on top. */
@@ -78,7 +79,8 @@ export function friendsView(): View {
     item.appendChild(text);
     const actions = h('div', { className: 'social-actions' });
     if (isJoinable(friend.state, friend.join)) {
-      actions.appendChild(button('Join', { kind: 'primary', icon: 'play', onClick: () => go('#/maps') }));
+      const lobbyId = parseJoin(friend.join);
+      actions.appendChild(button('Join', { kind: 'primary', icon: 'play', onClick: () => (lobbyId ? void joinLobby(lobbyId) : go('#/maps')) }));
     }
     actions.appendChild(button('Message', { icon: 'forum', onClick: () => go(messagesRoute(friend.username)) }));
     actions.appendChild(button('Remove', { kind: 'ghost', onClick: () => confirmThen('Remove ' + friend.username + '?', friend.username + ' will no longer see when you are online.', 'Remove', () => act('Could not remove', () => socialJson('DELETE', '/api/friends/' + userPath(friend.username)), 'Removed ' + friend.username)) }));

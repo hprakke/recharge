@@ -237,6 +237,7 @@ internal class HostPanelController : MonoBehaviour
 		{
 			Mode.Normal => Mode.Coop,
 			Mode.Coop => Mode.HideAndSeek,
+			Mode.HideAndSeek => Mode.Tag,
 			_ => Mode.Normal,
 		};
 		_selectedSaveName = null;
@@ -502,7 +503,7 @@ internal class HostPanelController : MonoBehaviour
 		if (_modeButton != null)
 		{
 			_modeButton.interactable = canConfigure;
-			var modeLabel = _mode == Mode.Coop ? "Co-op" : _mode == Mode.HideAndSeek ? "Hide & Seek" : "Normal";
+			var modeLabel = _mode == Mode.Coop ? "Co-op" : IsChaseMode ? "Hide & Seek" : _mode == Mode.Tag ? "Tag" : "Normal";
 			SetButtonText(_modeButton.gameObject, "Mode:\n" + modeLabel);
 		}
 		if (_mapButton != null)
@@ -598,7 +599,9 @@ internal class HostPanelController : MonoBehaviour
 			: new Color(1f, 1f, 1f, 0.8f));
 	}
 
-	private enum Mode { Normal, Coop, HideAndSeek }
+	private enum Mode { Normal, Coop, HideAndSeek, Tag }
+	// Hide & Seek and Tag share the chase manager, the seeker pick and the round timings (#37).
+	private bool IsChaseMode => IsChaseMode || _mode == Mode.Tag;
 	private readonly CoopManager _coop = new CoopManager();
 	private readonly HideSeekManager _hideSeek = new HideSeekManager();
 	private readonly NormalMode _normal = new NormalMode();
@@ -607,6 +610,7 @@ internal class HostPanelController : MonoBehaviour
 	private float _roundHideSeconds = 20f;
 	private float _roundSeekSeconds = 120f;
 	private bool _pendingHideSeekStart;
+	private const float TagCountdownSeconds = 3f; // Tag has no hiding phase: a short "get ready" before "it" can tag
 	private Mode _mode = Mode.Normal;
 	private bool _roundActive;
 	private int _roundPlayerCount = 1;
@@ -676,7 +680,7 @@ internal class HostPanelController : MonoBehaviour
 			{
 				_localMovement = playerGo.GetComponent<Movement>();
 				if (_mode == Mode.Coop && _localMovement != null) _coop.RefreshSceneReferences(_localMovement);
-				if (_mode == Mode.HideAndSeek && _localMovement != null) _hideSeek.RefreshLocalMovement(_localMovement);
+				if (IsChaseMode && _localMovement != null) _hideSeek.RefreshLocalMovement(_localMovement);
 				if (_mode != Mode.Coop && _localMovement != null && _lastAppliedAbilities != null)
 					_normal.Apply(_localMovement, _lastAppliedAbilities);
 				if (_roundActive && _localMovement != null) TeleportLocalPlayerToStartSpawn();
@@ -733,7 +737,7 @@ internal class HostPanelController : MonoBehaviour
 			}
 			_coop.Tick(Time.unscaledDeltaTime, mgr.IsHost, mgr.SendGameMessage);
 		}
-		else if (_mode == Mode.HideAndSeek && _hideSeek.Active)
+		else if (IsChaseMode && _hideSeek.Active)
 		{
 			_hideSeek.Tick(Time.unscaledDeltaTime, mgr.SendGameMessage);
 		}
@@ -757,8 +761,8 @@ internal class HostPanelController : MonoBehaviour
 			_lastAppliedRoundFrom = from;
 
 			var modeStr = (string)payload["mode"];
-			_mode = modeStr == "coop" ? Mode.Coop : modeStr == "hideseek" ? Mode.HideAndSeek : Mode.Normal;
-			if (_mode == Mode.HideAndSeek)
+			_mode = modeStr == "coop" ? Mode.Coop : modeStr == "hideseek" ? Mode.HideAndSeek : modeStr == "tag" ? Mode.Tag : Mode.Normal;
+			if (IsChaseMode)
 			{
 				_roundSeekerId = payload["seekerId"]?.Value<int>() ?? -1;
 				_roundHideSeconds = payload["hideSeconds"]?.Value<float>() ?? 20f;
@@ -782,7 +786,7 @@ internal class HostPanelController : MonoBehaviour
 			_pendingAbilities = _mode != Mode.Coop ? payload["abilities"] as JObject : null;
 			_lastAppliedAbilities = _pendingAbilities;
 			_pendingModeStart = _mode == Mode.Coop;
-			_pendingHideSeekStart = _mode == Mode.HideAndSeek;
+			_pendingHideSeekStart = IsChaseMode;
 			TryStartModeEconomy();
 			TryApplyPendingAbilities();
 			_pendingTeleportToStart = true;
@@ -868,7 +872,8 @@ internal class HostPanelController : MonoBehaviour
 			try
 			{
 				var mgrInst = MpNetworkManager.Instance;
-				_hideSeek.Begin(mgrInst.LocalPlayerId, _localMovement, _roundSeekerId, _roundHideSeconds, _roundSeekSeconds);
+				_hideSeek.Begin(mgrInst.LocalPlayerId, _localMovement, _roundSeekerId,
+					_mode == Mode.Tag ? TagCountdownSeconds : _roundHideSeconds, _roundSeekSeconds, tag: _mode == Mode.Tag);
 			}
 			catch (System.Exception e) { Debug.LogError("[HostPanel] HideSeek.Begin failed: " + e); }
 		}
@@ -1094,7 +1099,7 @@ internal class HostPanelController : MonoBehaviour
 		_sentRoundId = Mathf.Max(_sentRoundId, _lastAppliedRoundId) + 1;
 		_roundResendAccumulator = 0f;
 		_roundPlayerCount = everyone.Count;
-		if (_mode == Mode.HideAndSeek)
+		if (IsChaseMode)
 			_roundSeekerId = everyone[Random.Range(0, everyone.Count)];
 		Debug.Log($"[HostPanel] sending start: roundId={_sentRoundId} mode={_mode} everyone=[{string.Join(",", everyone)}] localId={mgr.LocalPlayerId}");
 		var startMsg = new JObject
@@ -1109,7 +1114,7 @@ internal class HostPanelController : MonoBehaviour
 			["roundId"] = _sentRoundId,
 			["playerCount"] = _roundPlayerCount,
 		};
-		if (_mode == Mode.HideAndSeek)
+		if (IsChaseMode)
 		{
 			startMsg["seekerId"] = _roundSeekerId;
 			startMsg["hideSeconds"] = _roundHideSeconds;
@@ -1146,7 +1151,7 @@ internal class HostPanelController : MonoBehaviour
 			["roundId"] = _sentRoundId,
 			["playerCount"] = _roundPlayerCount,
 		};
-		if (_mode == Mode.HideAndSeek)
+		if (IsChaseMode)
 		{
 			// Keep the same seeker and timings so a late joiner slots into the round already in progress.
 			resend["seekerId"] = _roundSeekerId;
@@ -1158,6 +1163,6 @@ internal class HostPanelController : MonoBehaviour
 		mgr.SendGameMessage(resend);
 	}
 
-	private static string ModeWire(Mode mode) => mode == Mode.Coop ? "coop" : mode == Mode.HideAndSeek ? "hideseek" : "normal";
+	private static string ModeWire(Mode mode) => mode == Mode.Coop ? "coop" : mode == Mode.HideAndSeek ? "hideseek" : mode == Mode.Tag ? "tag" : "normal";
 
 }

@@ -12,6 +12,9 @@ using UnityEngine.UI;
 /// The mode is purely cosmetic on top of a Normal round — it never touches saves, abilities or physics. Tagging is
 /// peer-to-peer over the relay: the local seeker measures world distance to each hider from the latest snapshot and
 /// broadcasts an "hs_tag" naming the caught id; every client applies it so the role sets stay in step without a host.
+///
+/// Tag (#37) reuses it: one player is "it" and a tag passes it on (no tag-backs, a short freeze for the new "it").
+/// Every client counts how long each player has been "it"; when the timer runs out the one who was "it" least wins.
 /// </summary>
 internal sealed class HideSeekManager
 {
@@ -27,6 +30,10 @@ internal sealed class HideSeekManager
 	private readonly HashSet<int> _seekers = new HashSet<int>();  // initial seeker + every caught hider
 	private float _tagCooldown;
 	private bool _hidersWon;
+	private bool _tag;
+	private int _lastTagger = -1;                                   // Tag: the new "it" can't tag them straight back
+	private readonly Dictionary<int, float> _itSeconds = new Dictionary<int, float>();
+	private const float TagFreeze = 1.5f;
 
 	// Tagging range in world units. Players are ~1 unit tall; 2 units is roughly "touching".
 	private const float TagRadius = 2.0f;
@@ -36,8 +43,11 @@ internal sealed class HideSeekManager
 	private TextMeshProUGUI _hudText;
 
 	/// <param name="localMovement">May be null at first; call <see cref="RefreshLocalMovement"/> once the player exists.</param>
-	public void Begin(int localId, Movement localMovement, int seekerId, float hideSeconds, float seekSeconds)
+	public void Begin(int localId, Movement localMovement, int seekerId, float hideSeconds, float seekSeconds, bool tag = false)
 	{
+		_tag = tag;
+		_lastTagger = -1;
+		_itSeconds.Clear();
 		Active = true;
 		_localId = localId;
 		_localMovement = localMovement;
@@ -70,7 +80,12 @@ internal sealed class HideSeekManager
 		{
 			_timer -= dt;
 			TryLocalTag(send);
-			if (RemainingHiders() <= 0) { _hidersWon = false; _phase = Phase.Over; }
+			if (_tag)
+			{
+				foreach (var it in _seekers) _itSeconds[it] = (_itSeconds.TryGetValue(it, out var t) ? t : 0f) + dt;
+				if (_timer <= 0f) _phase = Phase.Over;
+			}
+			else if (RemainingHiders() <= 0) { _hidersWon = false; _phase = Phase.Over; }
 			else if (_timer <= 0f) { _hidersWon = true; _phase = Phase.Over; }
 		}
 
@@ -87,12 +102,13 @@ internal sealed class HideSeekManager
 		foreach (var p in mgr.LastSnapshotPlayers)
 		{
 			if (_seekers.Contains(p.id)) continue;   // already a seeker / already caught
+			if (_tag && p.id == _lastTagger) continue; // no tag-backs
 			double ddx = p.x - lx, ddy = p.y - ly;
 			if (ddx * ddx + ddy * ddy <= TagRadius * TagRadius)
 			{
-				_seekers.Add(p.id);
-				_tagCooldown = TagCooldown;
-				send(new JObject { ["k"] = "hs_tag", ["target"] = p.id });
+				var tagMsg = new JObject { ["k"] = "hs_tag", ["target"] = p.id, ["from"] = _localId };
+				ApplyTag(p.id, _localId);
+				send(tagMsg);
 				break;   // one tag per cooldown window
 			}
 		}
@@ -106,9 +122,44 @@ internal sealed class HideSeekManager
 		if (kind != "hs_tag") return;
 		int target = payload["target"]?.Value<int>() ?? -1;
 		if (target < 0) return;
-		_seekers.Add(target);
-		if (_phase == Phase.Seeking && RemainingHiders() <= 0) { _hidersWon = false; _phase = Phase.Over; }
+		int from = payload["from"]?.Value<int>() ?? -1;
+		ApplyTag(target, from);
+		if (!_tag && _phase == Phase.Seeking && RemainingHiders() <= 0) { _hidersWon = false; _phase = Phase.Over; }
 		UpdateHud();
+	}
+
+	private void ApplyTag(int target, int from)
+	{
+		if (_tag)
+		{
+			// Only the current "it" can pass it on: a late or crossed tag from someone else is ignored.
+			if (from >= 0 && !_seekers.Contains(from)) return;
+			_seekers.Clear();
+			_seekers.Add(target);
+			_lastTagger = from;
+			_tagCooldown = target == _localId ? TagFreeze : TagCooldown;
+		}
+		else
+		{
+			_seekers.Add(target);
+			_tagCooldown = TagCooldown;
+		}
+	}
+
+	// Tag: the player who spent the least time as "it" (ourselves included).
+	private string TagWinner()
+	{
+		var mgr = MpNetworkManager.Instance;
+		string best = null;
+		float bestTime = float.MaxValue;
+		void Consider(int id, string name)
+		{
+			float t = _itSeconds.TryGetValue(id, out var s) ? s : 0f;
+			if (t < bestTime) { bestTime = t; best = name; }
+		}
+		Consider(_localId, "You");
+		if (mgr != null) foreach (var p in mgr.LastSnapshotPlayers) Consider(p.id, MpNetworkManager.SanitizeForRichText(p.name ?? ("Player " + p.id)));
+		return best ?? "Nobody";
 	}
 
 	/// <summary>Hiders still free: the snapshot lists other players; the local player is added when it isn't a seeker.</summary>
@@ -176,11 +227,23 @@ internal sealed class HideSeekManager
 		if (_hudText == null) return;
 		int secs = Mathf.CeilToInt(Mathf.Max(0f, _timer));
 		bool seeker = LocalIsSeeker;
-		string role = seeker ? "<color=#ff6b6b>SEEKER</color>" : "<color=#6bd1ff>HIDER</color>";
+		string role = _tag
+			? (seeker ? "<color=#ff6b6b>YOU'RE IT</color>" : "<color=#6bd1ff>RUN</color>")
+			: seeker ? "<color=#ff6b6b>SEEKER</color>" : "<color=#6bd1ff>HIDER</color>";
 
 		string line;
 		switch (_phase)
 		{
+			case Phase.Hiding when _tag:
+				line = role + " — tag starts in " + secs + "s";
+				break;
+			case Phase.Seeking when _tag:
+				float mine = _itSeconds.TryGetValue(_localId, out var it) ? it : 0f;
+				line = role + " — " + secs + "s · your time as it: " + Mathf.FloorToInt(mine) + "s";
+				break;
+			case Phase.Over when _tag:
+				line = "<color=#ffd166>" + TagWinner() + " win" + (TagWinner() == "You" ? "" : "s") + "!</color>";
+				break;
 			case Phase.Hiding:
 				line = seeker
 					? role + " — get ready, seeking in " + secs + "s"

@@ -436,3 +436,8 @@
 .ctx-item:hover, .ctx-item:focus-visible { background: var(--hover); }
 .ctx-item.is-danger { color: var(--danger); }
 .ctx-item.is-danger:hover { background: color-mix(in srgb, var(--danger) 16%, transparent); }
+
+/* #28 DOTnet lobby invite card */
+.msg-invite { display: flex; align-items: center; gap: 12px; margin-top: 4px; padding: 10px 12px; max-width: 360px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.msg-invite-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.msg-invite-text span { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

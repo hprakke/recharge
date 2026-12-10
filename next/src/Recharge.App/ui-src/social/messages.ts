@@ -29,6 +29,7 @@ import {
   type Entry, type ThreadMessage,
 } from './convo.js';
 import { refreshUnread, setUnread } from './unread.js';
+import { currentLobby, inviteText, inviteCard, joinLobby, parseInvite } from './invites.js';
 import { setActiveConversation } from './messageAlerts.js';
 import { VoiceClient, type CallKind, type VoiceState } from './voice.js';
 import { CALL_ACCEPT_EVENT, takeCallJoin } from './callAlert.js';
@@ -116,6 +117,8 @@ function cardNode(card: Card): HTMLElement {
   node.appendChild(h('div', { className: 'msg-card-text' }, h('div', { className: 'msg-card-kind dim', text: kind }), h('div', { className: 'msg-card-name', text: card.name || card.id })));
   const href = card.type === 'lobby' ? null : libraryRoute(card.type === 'skin' ? 'skin' : 'map', card.id);
   if (href) node.appendChild(button('Open', { kind: 'secondary', onClick: () => go(href) }));
+  const lobbyId = card.type === 'lobby' && /^\d{1,9}$/.test(card.id) ? Number(card.id) : 0;
+  if (lobbyId > 0) node.appendChild(button('Join', { kind: 'primary', icon: 'play', onClick: () => void joinLobby(lobbyId) }));
   return node;
 }
 
@@ -195,6 +198,8 @@ function fmtInto<T extends Node>(parent: T, text: string): T {
 }
 
 function renderMessageText(text: string): HTMLElement {
+  const invite = parseInvite(text);
+  if (invite) return inviteCard(invite);
   return fmtInto(h('div', { className: 'msg-text' }), text);
 }
 
@@ -283,11 +288,20 @@ export function messagesView(initialUser?: string): View {
   }, 'Add reaction');
   const count = h('span', { className: 'form-count dim' });
   const sendBtn = button('Send', { kind: 'primary', icon: 'forum', type: 'submit' });
+  // #28: puts an invite to the lobby the game is in into the message box (sent like any message).
+  const inviteBtn = iconButton('Invite to my DOTnet lobby', icon('play', 18), () => {
+    void currentLobby().then((lobby) => {
+      if (!lobby) { toast('Join or host a DOTnet lobby in game first.'); return; }
+      area.value = inviteText(lobby);
+      area.dispatchEvent(new Event('input'));
+      area.focus();
+    });
+  });
   const error = h('p', { className: 'form-error', attrs: { role: 'alert' }, hidden: true });
   const replyBar = h('div', { className: 'reply-preview', hidden: true });
   const pictures = imagePicker(4, [], true);   // images + one video, checked by validateImages in error()
   const mediaBox = h('div', { className: 'composer-media' }, pictures.element);
-  const composer = h('form', { className: 'composer' }, replyBar, mediaBox, h('div', { className: 'composer-line' }, area, emoji.button, sendBtn), h('div', { className: 'composer-row' }, error, count));
+  const composer = h('form', { className: 'composer' }, replyBar, mediaBox, h('div', { className: 'composer-line' }, area, emoji.button, inviteBtn, sendBtn), h('div', { className: 'composer-row' }, error, count));
   const threadBox = h('div', { className: 'thread-box' }, threadEl, jump);
   const voiceNotice = h('p', { className: 'voice-notice', attrs: { role: 'status' }, hidden: true });
   const voiceTiles = h('div', { className: 'voice-tiles' });
