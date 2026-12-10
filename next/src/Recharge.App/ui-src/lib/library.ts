@@ -252,6 +252,19 @@ export function statusOf(item: Item, ref: InstalledRef | null): Status {
   return hub > have ? 'update' : 'installed';
 }
 
+/** The installed -> hub label for an update, by the same rule as statusOf: versions for mods (the revision when only it
+ *  moved), revisions for everything else, an unrecorded revision counting as 1 (#43). */
+export function updateLabel(item: Pick<Item, 'kind' | 'version' | 'revision'>, ref: InstalledRef | null): string {
+  const rev = (r: number | null | undefined): number => (r === null || r === undefined ? 1 : r);
+  if (item.kind === 'mods') {
+    const sameVersion = !!ref?.version && ref.version === item.version;
+    if (sameVersion && ref?.revision !== null && ref?.revision !== undefined && item.revision !== null && item.revision !== undefined)
+      return 'Revision ' + ref.revision + ' → ' + item.revision;
+    return (ref?.version || '?') + ' → ' + item.version;
+  }
+  return 'Revision ' + (ref ? rev(ref.revision) : '?') + ' → ' + rev(item.revision);
+}
+
 export interface ItemActions {
   /** Label of the main button: Install, Update or Installed (nothing to do). */
   main: 'Install' | 'Update' | 'Installed';

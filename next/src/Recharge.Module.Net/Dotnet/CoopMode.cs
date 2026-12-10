@@ -43,7 +43,7 @@ internal class CoopManager
 	private readonly Dictionary<globalStats.globalUpgradeSet, double> _lastGlobalUpgrade = new Dictionary<globalStats.globalUpgradeSet, double>();
 	private readonly Dictionary<int, Dictionary<localUpgrades.localUpgradeSet, double>> _lastLocalUpgrade = new Dictionary<int, Dictionary<localUpgrades.localUpgradeSet, double>>();
 	private readonly Dictionary<int, int[]> _lastTimesUsed = new Dictionary<int, int[]>();
-	private bool _lastDash, _lastWallJump, _lastDoubleJump, _lastBlockSwap;
+	private CoopAbilities _lastAbilities;
 	private int _playerCount;
 	private Saveloader _realSaveloader;
 	// Live co-op economy as of the last tick. Movement.load (run by a scene/map reload)
@@ -129,12 +129,7 @@ internal class CoopManager
 		RebuildMovers();
 		ModeSaveFile.Restore(RealSource, _localMovement, _courses);
 		RestoreLiveEconomy();
-		_localMovement.dashUnlocked = _lastDash;
-		_localMovement.wallJumpUnlocked = _lastWallJump;
-		_localMovement.doubleJumpUnlocked = _lastDoubleJump;
-		_localMovement.blockSwapUnlocked = _lastBlockSwap;
-		if (_lastDash && _localMovement.maxAirDashes < 1) _localMovement.maxAirDashes = 1;
-		if (_lastDoubleJump && _localMovement.maxAirJumps < 1) _localMovement.maxAirJumps = 1;
+		_lastAbilities.WriteTo(_localMovement);
 		foreach (var course in _courses)
 		{
 			if (course?.localUpgradesScript == null) continue;
@@ -269,10 +264,7 @@ private void CaptureBaseline()
 			_lastGlobalUpgrade[u] = globalStats.globalUpgradeDict[u];
 		if (_localMovement != null)
 		{
-			_lastDash = _localMovement.dashUnlocked;
-			_lastWallJump = _localMovement.wallJumpUnlocked;
-			_lastDoubleJump = _localMovement.doubleJumpUnlocked;
-			_lastBlockSwap = _localMovement.blockSwapUnlocked;
+			_lastAbilities = CoopAbilities.Read(_localMovement);
 		}
 
 		_lastLocalUpgrade.Clear();
@@ -455,13 +447,7 @@ private void CaptureBaseline()
 		return new JObject
 		{
 			["k"] = "coopDelta",
-			["abilities"] = new JObject
-			{
-				["dash"] = _localMovement.dashUnlocked,
-				["wallJump"] = _localMovement.wallJumpUnlocked,
-				["doubleJump"] = _localMovement.doubleJumpUnlocked,
-				["blockSwap"] = _localMovement.blockSwapUnlocked,
-			},
+			["abilities"] = CoopAbilities.Read(_localMovement).ToJson(),
 		};
 	}
 
@@ -506,10 +492,9 @@ private void CaptureBaseline()
 		JObject abilities = null;
 		if (_localMovement != null)
 		{
-			if (_localMovement.dashUnlocked != _lastDash) { (abilities ??= new JObject())["dash"] = _localMovement.dashUnlocked; _lastDash = _localMovement.dashUnlocked; }
-			if (_localMovement.wallJumpUnlocked != _lastWallJump) { (abilities ??= new JObject())["wallJump"] = _localMovement.wallJumpUnlocked; _lastWallJump = _localMovement.wallJumpUnlocked; }
-			if (_localMovement.doubleJumpUnlocked != _lastDoubleJump) { (abilities ??= new JObject())["doubleJump"] = _localMovement.doubleJumpUnlocked; _lastDoubleJump = _localMovement.doubleJumpUnlocked; }
-			if (_localMovement.blockSwapUnlocked != _lastBlockSwap) { (abilities ??= new JObject())["blockSwap"] = _localMovement.blockSwapUnlocked; _lastBlockSwap = _localMovement.blockSwapUnlocked; }
+			var now = CoopAbilities.Read(_localMovement);
+			abilities = now.ChangesSince(_lastAbilities);
+			_lastAbilities = now;
 		}
 		var courses = BuildCoursesDelta();
 		var movers = _isHost ? BuildMoversDelta() : null;
@@ -531,14 +516,7 @@ private void CaptureBaseline()
 		var upgrades = new JObject();
 		foreach (globalStats.globalUpgradeSet u in Enum.GetValues(typeof(globalStats.globalUpgradeSet)))
 			upgrades[u.ToString()] = globalStats.globalUpgradeDict[u];
-		var abilities = new JObject();
-		if (_localMovement != null)
-		{
-			abilities["dash"] = _localMovement.dashUnlocked;
-			abilities["wallJump"] = _localMovement.wallJumpUnlocked;
-			abilities["doubleJump"] = _localMovement.doubleJumpUnlocked;
-			abilities["blockSwap"] = _localMovement.blockSwapUnlocked;
-		}
+		var abilities = _localMovement != null ? CoopAbilities.Read(_localMovement).ToJson() : new JObject();
 		var courses = BuildCoursesFullSync();
 		CaptureBaseline();
 		var snap = new JObject { ["k"] = "coopSync", ["upgrades"] = upgrades, ["abilities"] = abilities, ["courses"] = courses };
@@ -593,18 +571,10 @@ private void CaptureBaseline()
 	private void ApplyAbilities(JObject payload)
 	{
 		if (!(payload["abilities"] is JObject abilities) || _localMovement == null) return;
-		if (abilities["dash"] != null) _localMovement.dashUnlocked |= abilities["dash"].Value<bool>();
-		if (abilities["wallJump"] != null) _localMovement.wallJumpUnlocked |= abilities["wallJump"].Value<bool>();
-		if (abilities["doubleJump"] != null) _localMovement.doubleJumpUnlocked |= abilities["doubleJump"].Value<bool>();
-		if (abilities["blockSwap"] != null) _localMovement.blockSwapUnlocked |= abilities["blockSwap"].Value<bool>();
-		if (_localMovement.dashUnlocked && _localMovement.maxAirDashes < 1) _localMovement.maxAirDashes = 1;
-		if (_localMovement.doubleJumpUnlocked && _localMovement.maxAirJumps < 1) _localMovement.maxAirJumps = 1;
+		CoopAbilities.Read(_localMovement).Merge(abilities).WriteTo(_localMovement);
 		// Keep our own resend-baseline in sync so we don't mistake a peer's
 		// grant for new local activity and needlessly rebroadcast it forever.
-		_lastDash = _localMovement.dashUnlocked;
-		_lastWallJump = _localMovement.wallJumpUnlocked;
-		_lastDoubleJump = _localMovement.doubleJumpUnlocked;
-		_lastBlockSwap = _localMovement.blockSwapUnlocked;
+		_lastAbilities = CoopAbilities.Read(_localMovement);
 	}
 
 	private void ApplyDelta(JObject payload)
@@ -752,6 +722,62 @@ private void CaptureBaseline()
 			saveloader.InvokeRepeating("autosave", 10f, 10f);
 		}
 	}
+}
+
+// Every ability the game saves (Movement.save): the unlocks plus omni-dash and the air dash/jump counts (#48). Peers only
+// ever add: unlocks are OR-ed, counts take the larger. Light isn't saved (the zones set it), so it isn't synced.
+internal struct CoopAbilities
+{
+	public bool Dash, WallJump, DoubleJump, BlockSwap, OmniDash;
+	public int MaxAirDashes, MaxAirJumps;
+
+	public static CoopAbilities Read(Movement m) => new CoopAbilities
+	{
+		Dash = m.dashUnlocked, WallJump = m.wallJumpUnlocked, DoubleJump = m.doubleJumpUnlocked, BlockSwap = m.blockSwapUnlocked,
+		OmniDash = m.omniDashUnlocked, MaxAirDashes = m.maxAirDashes, MaxAirJumps = m.maxAirJumps,
+	};
+
+	public void WriteTo(Movement m)
+	{
+		m.dashUnlocked = Dash; m.wallJumpUnlocked = WallJump; m.doubleJumpUnlocked = DoubleJump; m.blockSwapUnlocked = BlockSwap;
+		m.omniDashUnlocked = OmniDash;
+		m.maxAirDashes = Math.Max(MaxAirDashes, Dash ? 1 : 0);
+		m.maxAirJumps = Math.Max(MaxAirJumps, DoubleJump ? 1 : 0);
+	}
+
+	public JObject ToJson() => new JObject
+	{
+		["dash"] = Dash, ["wallJump"] = WallJump, ["doubleJump"] = DoubleJump, ["blockSwap"] = BlockSwap,
+		["omniDash"] = OmniDash, ["maxAirDashes"] = MaxAirDashes, ["maxAirJumps"] = MaxAirJumps,
+	};
+
+	// Only what changed, or null; a peer on an older build ignores the keys it doesn't know.
+	public JObject ChangesSince(CoopAbilities old)
+	{
+		JObject o = null;
+		if (Dash != old.Dash) (o ??= new JObject())["dash"] = Dash;
+		if (WallJump != old.WallJump) (o ??= new JObject())["wallJump"] = WallJump;
+		if (DoubleJump != old.DoubleJump) (o ??= new JObject())["doubleJump"] = DoubleJump;
+		if (BlockSwap != old.BlockSwap) (o ??= new JObject())["blockSwap"] = BlockSwap;
+		if (OmniDash != old.OmniDash) (o ??= new JObject())["omniDash"] = OmniDash;
+		if (MaxAirDashes != old.MaxAirDashes) (o ??= new JObject())["maxAirDashes"] = MaxAirDashes;
+		if (MaxAirJumps != old.MaxAirJumps) (o ??= new JObject())["maxAirJumps"] = MaxAirJumps;
+		return o;
+	}
+
+	public CoopAbilities Merge(JObject peer)
+	{
+		var r = this;
+		r.Dash |= Bool(peer, "dash"); r.WallJump |= Bool(peer, "wallJump"); r.DoubleJump |= Bool(peer, "doubleJump");
+		r.BlockSwap |= Bool(peer, "blockSwap"); r.OmniDash |= Bool(peer, "omniDash");
+		r.MaxAirDashes = Math.Max(r.MaxAirDashes, Count(peer, "maxAirDashes"));
+		r.MaxAirJumps = Math.Max(r.MaxAirJumps, Count(peer, "maxAirJumps"));
+		return r;
+	}
+
+	private static bool Bool(JObject o, string k) => o[k]?.Type == JTokenType.Boolean && o[k].Value<bool>();
+	// Clamped: a peer's message is untrusted, and the game never goes past a handful.
+	private static int Count(JObject o, string k) => o[k]?.Type == JTokenType.Integer ? Math.Max(0, Math.Min(10, o[k].Value<int>())) : 0;
 }
 
 internal static class ModeSaveFile

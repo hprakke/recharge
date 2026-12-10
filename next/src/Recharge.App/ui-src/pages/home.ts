@@ -13,7 +13,7 @@ import { perfRouteData } from '../perf.js';
 import { recheckProfile } from '../account/session.js';
 import { refreshMpIdentity } from '../account/identity.js';
 import {
-  annotate, installedItems, isEmbeddedMod, itemRoute, KINDS, newestAcross, updatesOf,
+  annotate, installedItems, isEmbeddedMod, itemRoute, KINDS, newestAcross, updateLabel, updatesOf,
   type Item, type Kind, type Lists,
 } from '../lib/library.js';
 import type { PageModule } from '../router.js';
@@ -401,7 +401,7 @@ async function loadData(token: number): Promise<void> {
     more.addEventListener('click', () => void updateAll(more, updates, (annotated.maps || []).map((m) => m.name)));
     // One row, all the way across the wide lead card: every update side by side, names cutting off instead of wrapping.
     const strip = h('div', { className: 'updates-strip' });
-    for (const item of updates) strip.appendChild(miniRow(item, item.kind === 'maps' ? 'Revision ' + (item.installed?.revision ?? '?') + ' → ' + item.revision : (item.installed?.version || '?') + ' → ' + item.version));
+    for (const item of updates) strip.appendChild(miniRow(item, updateLabel(item, item.installed ?? null)));
     fillCard(updatesHost, head, strip, more);
     // With updates pending, they take over the lead: the updates card spans the top
     // (where What's new runs) and What's new drops into the narrower slot below.
