@@ -212,59 +212,100 @@ function star(cx: number, cy: number, outer: number, inner: number, points: numb
 
 type Shape = { tag: string; attrs: Record<string, string> };
 
+// #14: ornaments redrawn. Every piece is the ornament colour with a shade and a highlight on top (so one colour
+// still reads as a lit, solid object), one outline weight, and a light idle motion (orn-* classes, styles/profile.css;
+// off under reduced motion). The drawing space and ids are unchanged.
+const INK = '#0c1a10';
+const FILL = { fill: 'var(--pa-orn)', stroke: INK, 'stroke-width': '2.5', 'stroke-linejoin': 'round' };
+const SHADE = { fill: '#000', opacity: '0.22' };
+const SHINE = { fill: '#fff', opacity: '0.4' };
+const SHINE_LINE = { fill: 'none', stroke: '#fff', opacity: '0.5', 'stroke-width': '2.5', 'stroke-linecap': 'round' };
+const GEM = { fill: '#f9ffe4', stroke: INK, 'stroke-width': '2' };
+const SPARKLE = 'M0,-12 C1,-4 4,-1 12,0 C4,1 1,4 0,12 C-1,4 -4,1 -12,0 C-4,-1 -1,-4 0,-12 Z';
+
 function wreath(): Shape[] {
   const shapes: Shape[] = [];
   for (let k = 0; k < 9; k++) {
     for (const side of [-1, 1]) {
       const theta = ((20 + k * 17) * Math.PI) / 180;
-      const x = 100 + side * 62 * Math.sin(theta);
-      const y = 100 + 62 * Math.cos(theta);
-      const rot = Math.round(-side * (20 + k * 17));
-      shapes.push({ tag: 'ellipse', attrs: { cx: x.toFixed(1), cy: y.toFixed(1), rx: '10', ry: '4.5', transform: 'rotate(' + rot + ' ' + x.toFixed(1) + ' ' + y.toFixed(1) + ')', fill: 'var(--pa-orn)', stroke: '#0c1a10', 'stroke-width': '1' } });
+      const x = (100 + side * 62 * Math.sin(theta)).toFixed(1);
+      const y = (100 + 62 * Math.cos(theta)).toFixed(1);
+      const rot = 'rotate(' + Math.round(-side * (20 + k * 17)) + ' ' + x + ' ' + y + ')';
+      shapes.push({ tag: 'ellipse', attrs: { cx: x, cy: y, rx: '11', ry: '5', transform: rot, ...FILL, 'stroke-width': '1.5' } });
+      // every other leaf darker, and a vein down each
+      if (k % 2 === 1) shapes.push({ tag: 'ellipse', attrs: { cx: x, cy: y, rx: '11', ry: '5', transform: rot, ...SHADE } });
+      shapes.push({ tag: 'line', attrs: { x1: (Number(x) - 8).toFixed(1), y1: y, x2: (Number(x) + 8).toFixed(1), y2: y, transform: rot, stroke: INK, opacity: '0.35', 'stroke-width': '1' } });
     }
   }
+  // berries where the two sides meet at the bottom
+  for (const [cx, cy] of [[92, 166], [100, 170], [108, 166]]) shapes.push({ tag: 'circle', attrs: { cx: String(cx), cy: String(cy), r: '4', fill: '#ff4d6d', stroke: INK, 'stroke-width': '1.5' } });
   return shapes;
 }
 
-const SPARKLE = 'M0,-11 L3,-3 L11,0 L3,3 L0,11 L-3,3 L-11,0 L-3,-3 Z';
-const FILL = { fill: 'var(--pa-orn)', stroke: '#0c1a10', 'stroke-width': '2', 'stroke-linejoin': 'round' };
+function sparkle(x: number, y: number, scale: number, delay: number): Shape[] {
+  const t = 'translate(' + x + ' ' + y + ') scale(' + scale + ')';
+  return [
+    { tag: 'path', attrs: { d: SPARKLE, transform: t, ...FILL, class: 'orn-twinkle', style: 'animation-delay:' + delay + 's' } },
+    { tag: 'circle', attrs: { cx: String(x), cy: String(y), r: String(2.5 * scale), fill: '#fff', class: 'orn-twinkle', style: 'animation-delay:' + delay + 's' } },
+  ];
+}
 
 export const ORNAMENT_SHAPES: Record<string, Shape[]> = {
   crown: [
-    { tag: 'polygon', attrs: { points: '62,54 64,18 83,36 100,8 117,36 136,18 138,54', ...FILL } },
-    { tag: 'circle', attrs: { cx: '64', cy: '16', r: '4.5', fill: '#f9ffe4' } },
-    { tag: 'circle', attrs: { cx: '100', cy: '7', r: '4.5', fill: '#f9ffe4' } },
-    { tag: 'circle', attrs: { cx: '136', cy: '16', r: '4.5', fill: '#f9ffe4' } },
+    { tag: 'path', attrs: { d: 'M60,60 L58,22 L80,40 L100,8 L120,40 L142,22 L140,60 Z', ...FILL } },
+    { tag: 'path', attrs: { d: 'M100,8 L120,40 L142,22 L140,60 L100,60 Z', ...SHADE } },
+    { tag: 'path', attrs: { d: 'M62,54 L61,30 M82,44 L99,16', ...SHINE_LINE } },
+    { tag: 'rect', attrs: { x: '58', y: '48', width: '84', height: '13', rx: '3', ...FILL } },
+    { tag: 'rect', attrs: { x: '58', y: '55', width: '84', height: '6', rx: '2', ...SHADE } },
+    { tag: 'circle', attrs: { cx: '58', cy: '20', r: '5', ...GEM } },
+    { tag: 'circle', attrs: { cx: '100', cy: '7', r: '5.5', ...GEM } },
+    { tag: 'circle', attrs: { cx: '142', cy: '20', r: '5', ...GEM } },
+    { tag: 'path', attrs: { d: 'M100,47 L106,54 L100,61 L94,54 Z', fill: '#ff4d6d', stroke: INK, 'stroke-width': '2' } },
+    { tag: 'circle', attrs: { cx: '79', cy: '54.5', r: '3', fill: '#4dc8ff', stroke: INK, 'stroke-width': '1.5' } },
+    { tag: 'circle', attrs: { cx: '121', cy: '54.5', r: '3', fill: '#4dc8ff', stroke: INK, 'stroke-width': '1.5' } },
   ],
-  halo: [{ tag: 'ellipse', attrs: { cx: '100', cy: '28', rx: '36', ry: '9', fill: 'none', stroke: 'var(--pa-orn)', 'stroke-width': '6' } }],
+  halo: [
+    { tag: 'ellipse', attrs: { cx: '100', cy: '26', rx: '38', ry: '10', fill: 'none', stroke: INK, 'stroke-width': '11', class: 'orn-float' } },
+    { tag: 'ellipse', attrs: { cx: '100', cy: '26', rx: '38', ry: '10', fill: 'none', stroke: 'var(--pa-orn)', 'stroke-width': '7', class: 'orn-float' } },
+    { tag: 'path', attrs: { d: 'M68,22 C80,16 120,16 132,22', ...SHINE_LINE, class: 'orn-float' } },
+  ],
   ears: [
-    { tag: 'polygon', attrs: { points: '54,74 56,16 98,52', ...FILL } },
-    { tag: 'polygon', attrs: { points: '146,74 144,16 102,52', ...FILL } },
-    { tag: 'polygon', attrs: { points: '64,60 65,32 86,50', fill: '#0c1a10', opacity: '0.35' } },
-    { tag: 'polygon', attrs: { points: '136,60 135,32 114,50', fill: '#0c1a10', opacity: '0.35' } },
+    { tag: 'path', attrs: { d: 'M52,76 C50,52 52,30 58,14 C72,24 88,38 98,52 Z', ...FILL } },
+    { tag: 'path', attrs: { d: 'M148,76 C150,52 148,30 142,14 C128,24 112,38 102,52 Z', ...FILL } },
+    { tag: 'path', attrs: { d: 'M62,62 C61,48 62,38 65,30 C73,37 80,44 86,51 Z', fill: '#ff9ac8', stroke: INK, 'stroke-width': '1.5', opacity: '0.9' } },
+    { tag: 'path', attrs: { d: 'M138,62 C139,48 138,38 135,30 C127,37 120,44 114,51 Z', fill: '#ff9ac8', stroke: INK, 'stroke-width': '1.5', opacity: '0.9' } },
+    { tag: 'path', attrs: { d: 'M148,76 C150,52 148,30 142,14 C146,40 140,60 128,70 Z', ...SHADE } },
+    { tag: 'path', attrs: { d: 'M55,60 C54,44 56,30 59,20', ...SHINE_LINE } },
   ],
   horns: [
-    { tag: 'path', attrs: { d: 'M66,62 C40,52 36,20 56,6 C54,28 74,38 84,50 Z', ...FILL } },
-    { tag: 'path', attrs: { d: 'M134,62 C160,52 164,20 144,6 C146,28 126,38 116,50 Z', ...FILL } },
+    { tag: 'path', attrs: { d: 'M68,62 C40,54 34,22 54,4 C54,28 72,38 86,50 Z', ...FILL } },
+    { tag: 'path', attrs: { d: 'M132,62 C160,54 166,22 146,4 C146,28 128,38 114,50 Z', ...FILL } },
+    { tag: 'path', attrs: { d: 'M132,62 C160,54 166,22 146,4 C150,26 146,44 120,56 Z', ...SHADE } },
+    { tag: 'path', attrs: { d: 'M58,46 L70,40 M52,32 L62,28 M51,18 L57,16 M142,46 L130,40 M148,32 L138,28 M149,18 L143,16', fill: 'none', stroke: INK, opacity: '0.45', 'stroke-width': '2', 'stroke-linecap': 'round' } },
+    { tag: 'path', attrs: { d: 'M50,40 C46,28 48,18 53,10', ...SHINE_LINE } },
   ],
-  sparkles: [
-    { tag: 'path', attrs: { d: SPARKLE, transform: 'translate(42 48)', ...FILL } },
-    { tag: 'path', attrs: { d: SPARKLE, transform: 'translate(164 70) scale(0.8)', ...FILL } },
-    { tag: 'path', attrs: { d: SPARKLE, transform: 'translate(152 162) scale(1.1)', ...FILL } },
-    { tag: 'path', attrs: { d: SPARKLE, transform: 'translate(46 150) scale(0.7)', ...FILL } },
-  ],
+  sparkles: [...sparkle(40, 48, 1.1, 0), ...sparkle(164, 66, 0.85, 0.7), ...sparkle(154, 160, 1.2, 1.3), ...sparkle(44, 152, 0.75, 1.9), ...sparkle(100, 14, 0.6, 0.35)],
   antenna: [
-    { tag: 'path', attrs: { d: 'M84,54 L70,20 M116,54 L130,20', fill: 'none', stroke: 'var(--pa-orn)', 'stroke-width': '5', 'stroke-linecap': 'round' } },
-    { tag: 'circle', attrs: { cx: '69', cy: '16', r: '7', ...FILL } },
-    { tag: 'circle', attrs: { cx: '131', cy: '16', r: '7', ...FILL } },
+    { tag: 'path', attrs: { d: 'M84,56 C80,42 74,32 68,22 M116,56 C120,42 126,32 132,22', fill: 'none', stroke: INK, 'stroke-width': '7.5', 'stroke-linecap': 'round' } },
+    { tag: 'path', attrs: { d: 'M84,56 C80,42 74,32 68,22 M116,56 C120,42 126,32 132,22', fill: 'none', stroke: 'var(--pa-orn)', 'stroke-width': '4', 'stroke-linecap': 'round' } },
+    { tag: 'circle', attrs: { cx: '67', cy: '17', r: '9', ...FILL, class: 'orn-pulse' } },
+    { tag: 'circle', attrs: { cx: '133', cy: '17', r: '9', ...FILL, class: 'orn-pulse', style: 'animation-delay:0.6s' } },
+    { tag: 'circle', attrs: { cx: '64', cy: '14', r: '3', ...SHINE } },
+    { tag: 'circle', attrs: { cx: '130', cy: '14', r: '3', ...SHINE } },
   ],
   wreath: wreath(),
   flame: [
-    { tag: 'path', attrs: { d: 'M100,4 C114,22 124,32 114,54 C108,44 104,44 100,48 C96,44 92,44 86,54 C76,32 86,22 100,4 Z', ...FILL } },
-    { tag: 'path', attrs: { d: 'M70,22 C78,32 82,38 76,52 C72,46 68,46 64,50 C60,38 64,30 70,22 Z', ...FILL } },
-    { tag: 'path', attrs: { d: 'M130,22 C138,32 142,38 136,52 C132,46 128,46 124,50 C120,38 124,30 130,22 Z', ...FILL } },
+    { tag: 'path', attrs: { d: 'M100,2 C116,20 128,32 116,56 C110,46 105,46 100,50 C95,46 90,46 84,56 C72,32 84,20 100,2 Z', ...FILL, class: 'orn-flicker' } },
+    { tag: 'path', attrs: { d: 'M100,22 C108,32 112,40 106,52 C103,48 101,48 100,50 C99,48 97,48 94,52 C88,40 92,32 100,22 Z', fill: '#fff3b0', opacity: '0.9', class: 'orn-flicker', style: 'animation-delay:0.2s' } },
+    { tag: 'path', attrs: { d: 'M68,20 C78,30 84,38 78,54 C74,48 70,48 66,52 C60,40 62,30 68,20 Z', ...FILL, class: 'orn-flicker', style: 'animation-delay:0.4s' } },
+    { tag: 'path', attrs: { d: 'M132,20 C142,30 146,40 140,52 C136,48 132,48 128,52 C122,38 126,30 132,20 Z', ...FILL, class: 'orn-flicker', style: 'animation-delay:0.65s' } },
   ],
-  star: [{ tag: 'polygon', attrs: { points: star(100, 26, 24, 10, 5), ...FILL } }],
+  star: [
+    { tag: 'polygon', attrs: { points: star(100, 26, 25, 11, 5), ...FILL, class: 'orn-spin-slow' } },
+    { tag: 'polygon', attrs: { points: star(100, 26, 12, 5, 5), ...SHINE, class: 'orn-spin-slow' } },
+    ...sparkle(130, 12, 0.45, 0.5),
+    ...sparkle(70, 40, 0.4, 1.2),
+  ],
 };
 
 export function ornamentSvg(id: string): SVGSVGElement | null {

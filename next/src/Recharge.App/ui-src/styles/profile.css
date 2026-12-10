@@ -46,6 +46,20 @@
 .pa-glow-soft:not(.has-ring), .pa-glow-neon:not(.has-ring) { filter: drop-shadow(0 0 6px var(--pa-glow)); }
 .pavatar-face img { object-position: var(--pa-x, 50%) var(--pa-y, 50%); transform: scale(var(--pa-zoom, 1)); transform-origin: var(--pa-x, 50%) var(--pa-y, 50%); }
 .pa-ornament { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; overflow: visible; pointer-events: none; z-index: 2; }
+/* #14: ornament idle motion (each piece animates around its own centre). */
+.pa-ornament { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45)); }
+.pa-ornament .orn-twinkle, .pa-ornament .orn-flicker, .pa-ornament .orn-pulse, .pa-ornament .orn-spin-slow { transform-box: fill-box; transform-origin: center; }
+.pa-ornament .orn-flicker { transform-origin: 50% 100%; animation: orn-flicker 1.6s ease-in-out infinite; }
+.pa-ornament .orn-twinkle { animation: orn-twinkle 2.6s ease-in-out infinite; }
+.pa-ornament .orn-pulse { animation: orn-pulse 2.2s ease-in-out infinite; }
+.pa-ornament .orn-float { animation: orn-float 3.2s ease-in-out infinite; }
+.pa-ornament .orn-spin-slow { animation: orn-wobble 4s ease-in-out infinite; }
+@keyframes orn-flicker { 0%, 100% { transform: scale(1, 1); } 30% { transform: scale(0.96, 1.07); } 60% { transform: scale(1.04, 0.95); } }
+@keyframes orn-twinkle { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.6); opacity: 0.55; } }
+@keyframes orn-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.15); } }
+@keyframes orn-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes orn-wobble { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) { .pa-ornament * { animation: none !important; } }
 .pa-status { position: absolute; right: 1%; bottom: 1%; z-index: 3; width: max(9px, 22%); height: max(9px, 22%); border-radius: 50%; background: var(--st, #41f88d); box-shadow: 0 0 0 2px var(--panel); }
 .pa-on-lobby { --st: #3ce6e6; }
 .pa-on-editing { --st: #ffc23c; }
