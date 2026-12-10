@@ -161,7 +161,7 @@ const ICONS: Record<string, Shape[]> = {
     { tag: 'circle', attrs: { cx: '12', cy: '11.5', r: '1.6' } },
   ],
   mods: [
-    { tag: 'path', attrs: { d: 'M8.5 3.5h3.5a1.5 1.5 0 0 1 1.5 1.5 1.5 1.5 0 0 0 3 0h2.5a1 1 0 0 1 1 1v3a1.5 1.5 0 0 0 0 3v3a1 1 0 0 1-1 1H16a1.5 1.5 0 0 0-3 0H8.5a1 1 0 0 1-1-1v-2.5a1.5 1.5 0 0 1 0-3V9a1.5 1.5 0 0 1-1.5-1.5V4.5a1 1 0 0 1 1-1z' } },
+    { tag: 'path', attrs: { d: 'M6.5 6H10V5a2 2 0 0 1 4 0v1h3.5A1.5 1.5 0 0 1 19 7.5V11h-1a2 2 0 0 0 0 4h1v2.5a1.5 1.5 0 0 1-1.5 1.5H14v-1a2 2 0 0 0-4 0v1H6.5A1.5 1.5 0 0 1 5 17.5V15h1a2 2 0 0 0 0-4H5V7.5A1.5 1.5 0 0 1 6.5 6z' } },
   ],
   skins: [
     { tag: 'path', attrs: { d: 'M9 3.5 4.5 6 6 10.5l2-1v10h8v-10l2 1L19.5 6 15 3.5a3 3 0 0 1-6 0z' } },
@@ -173,6 +173,26 @@ const ICONS: Record<string, Shape[]> = {
     { tag: 'path', attrs: { d: 'm7 18 3.5-3 2.5 2.5 2.5-2.5 5 4.5' } },
   ],
 };
+
+/** #12: the duotone pass. Each icon's main body (its first closed shape, or the ones listed here) gets a soft tint of
+ *  the icon colour under the line, so small icons read as solid objects instead of wireframes. The tint is CSS
+ *  (.ic-tone, --icon-tone), so a theme can turn it down or off. */
+const TONE_OVERRIDE: Record<string, number[]> = {
+  library: [0, 1, 2], grid: [0, 1, 2, 3], users: [0], settings: [0], home: [], search: [0],
+};
+
+export function isClosed(shape: Shape): boolean {
+  if (shape.tag === 'rect' || shape.tag === 'circle' || shape.tag === 'ellipse' || shape.tag === 'polygon') return true;
+  return shape.tag === 'path' && /zs*$/i.test(shape.attrs.d ?? '');
+}
+
+/** Which shapes of an icon get the tint. */
+export function tonedShapes(name: string): number[] {
+  if (TONE_OVERRIDE[name]) return TONE_OVERRIDE[name];
+  const shapes = ICONS[name] || [];
+  const first = shapes.findIndex(isClosed);
+  return first < 0 ? [] : [first];
+}
 
 /** A 24 px line icon drawn by hand as SVG, coloured with currentColor. */
 export function icon(name: string, size = 24): SVGSVGElement {
@@ -189,6 +209,18 @@ export function icon(name: string, size = 24): SVGSVGElement {
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
   const shapes = ICONS[name] || ICONS.grid;
+  const toned = new Set(tonedShapes(ICONS[name] ? name : 'grid'));
+  // tints first, so every line sits on top of them
+  shapes.forEach((shape, i) => {
+    if (!toned.has(i)) return;
+    const tint = document.createElementNS(ns, shape.tag);
+    for (const [attribute, value] of Object.entries(shape.attrs)) tint.setAttribute(attribute, value);
+    tint.setAttribute('class', 'ic-tone');
+    tint.setAttribute('fill', 'currentColor');
+    tint.setAttribute('fill-opacity', '0.18');
+    tint.setAttribute('stroke', 'none');
+    svg.appendChild(tint);
+  });
   for (const shape of shapes) {
     const node = document.createElementNS(ns, shape.tag);
     for (const [attribute, value] of Object.entries(shape.attrs)) {
