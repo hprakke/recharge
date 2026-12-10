@@ -439,3 +439,17 @@ export function newestAcross(lists: Lists, n: number): Item[] {
   }
   return sortItems(all, 'new').slice(0, n);
 }
+
+/** The Library groups the home page summarises (#40), in Library tab order. Playlists count with backgrounds. */
+export const SUMMARY_GROUPS = ['maps', 'mods', 'skins', 'backgrounds'] as const;
+export type SummaryGroup = (typeof SUMMARY_GROUPS)[number];
+
+/** How many installed items each Library group holds, for the home page's "Your library" card. */
+export function installedCounts(mine: Array<Pick<Item, 'kind'>>): Record<SummaryGroup, number> {
+  const counts: Record<SummaryGroup, number> = { maps: 0, mods: 0, skins: 0, backgrounds: 0 };
+  for (const item of mine) {
+    const group: SummaryGroup | null = item.kind === 'playlists' ? 'backgrounds' : (SUMMARY_GROUPS as readonly string[]).includes(item.kind) ? (item.kind as SummaryGroup) : null;
+    if (group) counts[group] += 1;
+  }
+  return counts;
+}

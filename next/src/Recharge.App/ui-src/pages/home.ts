@@ -13,7 +13,7 @@ import { perfRouteData } from '../perf.js';
 import { recheckProfile } from '../account/session.js';
 import { refreshMpIdentity } from '../account/identity.js';
 import {
-  annotate, installedItems, isEmbeddedMod, itemRoute, KINDS, newestAcross, updateLabel, updatesOf,
+  annotate, installedCounts, installedItems, isEmbeddedMod, itemRoute, KINDS, newestAcross, SUMMARY_GROUPS, updateLabel, updatesOf,
   type Item, type Kind, type Lists,
 } from '../lib/library.js';
 import type { PageModule } from '../router.js';
@@ -65,6 +65,9 @@ let filterNote: HTMLElement | null = null;
 let noMatches: HTMLElement | null = null;
 let newHost: HTMLElement | null = null;
 let updatesHost: HTMLElement | null = null;
+/** #40: the side column (Play, Your library, Updates) and the "Your library" card in it. */
+let sideHost: HTMLElement | null = null;
+let libraryHost: HTMLElement | null = null;
 /** The cards' grid: the updates card joins it only when there is an update to show. */
 let homeGrid: HTMLElement | null = null;
 let generation = 0;
@@ -201,7 +204,6 @@ export const homePage: PageModule = {
     gameRow.appendChild(h('span', { className: 'game-text', text: 'Looking for IGTAP…' }));
     copy.appendChild(gameRow);
     hero.appendChild(copy);
-    page.content.appendChild(hero);
 
     filterNote = h('p', { className: 'filter-note', hidden: true });
     page.content.appendChild(filterNote);
@@ -210,13 +212,21 @@ export const homePage: PageModule = {
     noMatches.appendChild(h('span', { text: 'Nothing on this page matches that search.' }));
     page.content.appendChild(noMatches);
 
-    const grid = (homeGrid = h('div', { className: 'home-grid' }));
-    newHost = card('New on the hub', 'new on the hub newest recent items');
+    // #40: two columns. The side holds what you act on (Play, your library, updates); the main column is the hub.
+    const layout = h('div', { className: 'home-layout' });
+    const side = (sideHost = h('div', { className: 'home-side' }));
+    side.appendChild(hero);
     updatesHost = card('Updates available', 'updates available installed library refresh');
+    libraryHost = card('Your library', 'your library installed maps mods skins backgrounds');
+    libraryHost.appendChild(loadingRow());
+    side.appendChild(libraryHost);
+    const grid = (homeGrid = h('div', { className: 'home-grid home-main' }));
+    newHost = card('New on the hub', 'new on the hub newest recent items');
     newHost.classList.add('home-card-wide');
     newHost.appendChild(loadingRow());
     grid.appendChild(newHost);
-    page.content.appendChild(grid);
+    layout.append(side, grid);
+    page.content.appendChild(layout);
 
     // bottom-right of the main menu: one "Support Me!" pill with Patreon + PayPal, each opened through the bridge.
     const openVia = (url: string) => (event: MouseEvent): void => {
@@ -259,7 +269,7 @@ export const homePage: PageModule = {
     unsubscribe?.();
     unsubscribe = null;
     root = null;
-    newHost = updatesHost = homeGrid = null;
+    newHost = updatesHost = homeGrid = sideHost = libraryHost = null;
     gameRow = null;
     playButtons = [];
     moddedButton = null;
@@ -314,6 +324,27 @@ function miniRow(item: Item, sub: string): HTMLElement {
   text.appendChild(h('span', { className: 'mini-sub', text: sub }));
   row.appendChild(text);
   return row;
+}
+
+const UPDATES_SHOWN = 5;
+const GROUP_LABEL: Record<(typeof SUMMARY_GROUPS)[number], [string, string]> = {
+  maps: ['Maps', 'maps'], mods: ['Mods', 'mods'], skins: ['Skins', 'skins'], backgrounds: ['Backgrounds', 'backgrounds'],
+};
+
+/** "Your library": one row per Library group with its installed count, each opening that group's Installed view. */
+function paintLibrary(counts: ReturnType<typeof installedCounts> | null): void {
+  if (!libraryHost) return;
+  if (!counts) { fillCard(libraryHost, h('p', { className: 'dim', text: 'Your installed items could not be read.' })); return; }
+  const list = h('div', { className: 'library-summary' });
+  for (const group of SUMMARY_GROUPS) {
+    const [label, iconName] = GROUP_LABEL[group];
+    const row = h('a', { className: 'library-summary-row', attrs: { href: '#/library?kind=' + group + '&view=installed' } });
+    row.appendChild(icon(iconName, 18));
+    row.appendChild(h('span', { className: 'library-summary-label', text: label }));
+    row.appendChild(h('span', { className: 'library-summary-count', text: String(counts[group]) }));
+    list.appendChild(row);
+  }
+  fillCard(libraryHost, list);
 }
 
 function fillCard(host: HTMLElement | null, ...nodes: Node[]): void {
@@ -381,8 +412,8 @@ async function loadData(token: number): Promise<void> {
   const annotated = {} as Lists;
   for (const kind of KINDS) annotated[kind] = lists[kind] ? annotate((lists[kind] as Item[]).filter((item) => !isEmbeddedMod(item)), installed) : null;
   const updates = updatesOf(mine);
-  // Two rows of four normally; a single row when the updates card is taking the lead, so the home page stays compact.
-  const fresh = newestAcross(annotated, updates.length > 0 ? 4 : 8);
+  paintLibrary(installed ? installedCounts(mine) : null);
+  const fresh = newestAcross(annotated, 8);
   if (fresh.length > 0) {
     const tiles = h('div', { className: 'hub-tile-grid' });
     for (const item of fresh) tiles.appendChild(hubTile(item));
@@ -393,25 +424,23 @@ async function loadData(token: number): Promise<void> {
     fillCard(newHost, emptyState('sparkles', 'Nothing yet', 'New items from the hub will show up here.'));
   }
 
-  if (updates.length > 0) {
+  if (updates.length > 0 && updatesHost) {
     const head = h('p', { className: 'updates-count' }, h('strong', { text: String(updates.length) }), updates.length === 1 ? ' update available' : ' updates available');
-    // "Update all" applies every pending update in place — no menu change (the old "See all updates" always wrong-footed to Maps).
+    // "Update all" applies every pending update in place — no menu change.
     const more = button('Update all', { kind: 'primary', icon: 'download' });
     more.classList.add('updates-all-btn');
     more.addEventListener('click', () => void updateAll(more, updates, (annotated.maps || []).map((m) => m.name)));
-    // One row, all the way across the wide lead card: every update side by side, names cutting off instead of wrapping.
-    const strip = h('div', { className: 'updates-strip' });
-    for (const item of updates) strip.appendChild(miniRow(item, updateLabel(item, item.installed ?? null)));
-    fillCard(updatesHost, head, strip, more);
-    // With updates pending, they take over the lead: the updates card spans the top
-    // (where What's new runs) and What's new drops into the narrower slot below.
-    updatesHost.classList.add('home-card-wide');
-    newHost?.classList.remove('home-card-wide');
-    if (homeGrid && !updatesHost.isConnected) homeGrid.prepend(updatesHost);
+    // A short list in the side column; the rest are a click away in the Library.
+    const list = h('div', { className: 'updates-list' });
+    for (const item of updates.slice(0, UPDATES_SHOWN)) list.appendChild(miniRow(item, updateLabel(item, item.installed ?? null)));
+    const extra = updates.length - UPDATES_SHOWN;
+    const nodes: Node[] = [head, list];
+    if (extra > 0) nodes.push(h('a', { className: 'link-btn updates-more', attrs: { href: '#/library?kind=' + updates[UPDATES_SHOWN].kind + '&view=updates' }, text: 'and ' + extra + ' more' }));
+    nodes.push(more);
+    fillCard(updatesHost, ...nodes);
+    // Pending updates sit right under Play: they are the next thing to do.
+    if (sideHost && !updatesHost.isConnected) sideHost.insertBefore(updatesHost, sideHost.children[1] ?? null);
   } else if (updatesHost && updatesHost.isConnected) {
-    // nothing to update any more: What's new gets its lead back and the empty card leaves the grid
-    updatesHost.classList.remove('home-card-wide');
-    newHost?.classList.add('home-card-wide');
     updatesHost.remove();
   }
 }
