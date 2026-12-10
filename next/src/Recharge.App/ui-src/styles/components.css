@@ -427,6 +427,31 @@
 /* Settings */
 .settings-panel { max-width: 860px; }
 
+/* #16: one page, each section a dropdown. Panels inside a fold drop their own card. */
+.settings-folds { display: flex; flex-direction: column; gap: 12px; max-width: 900px; }
+.settings-fold { border-radius: var(--radius); background: var(--surface-1); box-shadow: var(--shadow-1); overflow: hidden; }
+.settings-fold-head {
+  display: flex; align-items: center; gap: 14px; width: 100%;
+  padding: 14px 20px; border: 0; background: transparent; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.settings-fold-head:hover { background: var(--surface-2, rgba(255, 255, 255, 0.04)); }
+.settings-fold-head:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
+.settings-fold-head > svg:first-child { flex: none; color: var(--green); opacity: 0.9; }
+.settings-fold-copy { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.settings-fold-label { font-size: 24px; letter-spacing: 1px; }
+.settings-fold-hint { color: var(--text-dim); font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settings-fold-chevron { flex: none; color: var(--text-dim); transition: transform 160ms ease; }
+.settings-fold.is-open .settings-fold-chevron { transform: rotate(180deg); }
+.settings-fold-body { padding: 0 20px 16px; border-top: 1px solid var(--line); }
+.settings-fold-body .panel,
+.settings-fold-body .settings-panel { max-width: none; padding: 12px 0 0; background: transparent; box-shadow: none; border-radius: 0; }
+.settings-fold-body .panel-title { font-size: 20px; margin-bottom: 4px; color: var(--text-dim); }
+.settings-fold-body .settings-stack,
+.settings-fold-body .appearance-stack { gap: 8px; }
+.settings-fold-link { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 14px; }
+.settings-fold-link .setting-hint { margin: 0; }
+
 .setting-row {
   display: flex;
   align-items: center;
