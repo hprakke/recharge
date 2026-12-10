@@ -34,8 +34,8 @@ export function tabs(items: TabItem[], options: TabOptions = {}): HTMLElement {
       attrs: { type: 'button', role: 'tab', 'aria-selected': 'false' },
       dataset: { value: item.value },
     });
-    if (item.icon) tab.appendChild(icon(item.icon, 18));
-    tab.appendChild(h('span', { text: item.label }));
+    if (item.icon) { tab.appendChild(icon(item.icon, 18)); tab.title = item.label; tab.classList.add('has-glyph'); }
+    tab.appendChild(h('span', { className: 'glyph-label', text: item.label }));
     if (item.count !== undefined) tab.appendChild(h('span', { className: 'tab-count', text: String(item.count) }));
     tab.addEventListener('click', () => {
       if (value === item.value) return;

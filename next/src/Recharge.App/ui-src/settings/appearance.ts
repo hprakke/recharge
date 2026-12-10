@@ -6,6 +6,7 @@ import { isSidebarCollapsed, setSidebarCollapsed, onSidebarChange } from '../she
 import { getSettings, saveSettings } from './api.js';
 import { applyTheme, isEventOn, onThemeChange, type ThemeChoice } from './theme.js';
 import { navAnimEnabled, setNavAnim } from './navAnim.js';
+import { glyphNavEnabled, setGlyphNav } from './glyphNav.js';
 import { panel, row, setSwitch, switchControl, type Section } from './ui.js';
 import { backgroundSection } from './appearanceBackground.js';
 
@@ -17,6 +18,7 @@ export function appearanceSection(): Section {
   });
 
   const navAnim = switchControl('Animated menu navigation', navAnimEnabled(), (next) => { setNavAnim(next); setSwitch(navAnim, next); });
+  const glyphNav = switchControl('Icons-only navigation', glyphNavEnabled(), (next) => { setGlyphNav(next); setSwitch(glyphNav, next); });
 
   const choice = h('div', { className: 'theme-choice' });
   const auto = button('Automatic', { kind: 'secondary', title: 'Follows Recharge events: Halloween while the Halloween event runs', onClick: () => void pickTheme('auto') });
@@ -51,6 +53,7 @@ export function appearanceSection(): Section {
       { title: 'Appearance', icon: 'image' },
       row('Collapse sidebar', 'Show only icons in the sidebar. It also collapses by itself in narrow windows.', toggle),
       row('Animated navigation', 'Pages ease in as you move between them. Respects your system’s reduced-motion setting.', navAnim),
+      row('Icons-only navigation', 'Menus, tabs and buttons with an icon show only the icon; hover for the name. For players who don’t read English.', glyphNav),
       row('Theme', 'Automatic follows Recharge events, like Halloween.', h('div', { className: 'settings-row-wrap' }, eventNote, choice))
     ),
     ...background.nodes

@@ -278,3 +278,18 @@ kbd {
 .nav-badge { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--magenta); color: #fff; font-size: 16px; line-height: 20px; text-align: center; flex: none; }
 .nav-badge[hidden] { display: none; }
 .sidebar-collapsed .nav-badge { position: absolute; top: 3px; right: 6px; margin: 0; min-width: 18px; padding: 0 4px; font-size: 14px; line-height: 18px; }
+
+/* #41 Icons-only navigation: labels next to an icon are hidden visually (still read out, and shown as tooltips). */
+.glyph-nav .nav-label,
+.glyph-nav .has-glyph > .glyph-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.glyph-nav .nav-item {
+  justify-content: center;
+}

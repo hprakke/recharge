@@ -22,8 +22,12 @@ export function button(label: string, options: ButtonOptions = {}): HTMLButtonEl
       ...(options.disabled ? { disabled: 'disabled' } : {}),
     },
   });
-  if (options.icon) button.appendChild(icon(options.icon, 18));
-  button.appendChild(h('span', { text: label }));
+  if (options.icon) {
+    button.appendChild(icon(options.icon, 18));
+    button.classList.add('has-glyph');
+    if (!button.title) button.title = label; // the name stays on hover when icons-only navigation hides the label (#41)
+  }
+  button.appendChild(h('span', { className: 'glyph-label', text: label }));
   if (options.onClick) button.addEventListener('click', options.onClick);
   return button;
 }
