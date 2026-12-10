@@ -4,6 +4,7 @@
  * default), so only enum members, #rrggbb colours, bounded numbers and bounded text can ever reach a renderer.
  */
 import { FRAME_PICKER, ringFor } from '../community/format.js';
+import { isModularFrame, modularColorCount } from './frameParts.js';
 
 export interface Choice { value: string; label: string }
 
@@ -154,6 +155,7 @@ export function knownFrame(frame: unknown): string {
 }
 
 export function frameColorCount(frame: string): number {
+  if (isModularFrame(frame)) return modularColorCount(frame);
   return FRAME_PICKER.find((entry) => entry.id === frame)?.colors ?? 0;
 }
 

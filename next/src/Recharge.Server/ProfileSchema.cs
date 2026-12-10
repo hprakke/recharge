@@ -24,7 +24,18 @@ namespace Recharge.Server
         public static readonly string[] SectionIds = { "about", "showcase", "uploads", "stats", "links", "friends", "activity" };
         public static readonly string[] StatIds = { "uploads", "threads", "replies", "comments", "friends", "played" };
         /// <summary>Every avatar frame the app can draw (the hub's ids). Anything else is refused.</summary>
-        public static readonly string[] FrameIds = { "none", "s-ring", "s-thick", "s-double", "s-inner", "s-gradient", "s-half", "s-stripes", "s-dashed", "s-dotted", "s-segments", "s-square", "s-pixel", "s-pixel-duo", "s-spin-arc", "s-spin-comet", "s-spin-dashed", "s-spin-segments", "s-spin-gradient", "g-rainbow", "g-holo", "g-gilded", "g-quarters", "g-fire", "spin-rainbow-spin", "pixel-rainbow", "green", "ring-red", "ring-violet", "ring-ink", "pixel-gold", "gold", "neon", "pixel", "ring-orange", "ring-yellow", "ring-cyan", "ring-blue", "ring-magenta", "ring-pink", "ring-white", "ring-silver", "ring-lime", "square-green", "square-violet", "square-red", "pixel-blue", "pixel-pink", "pixel-white", "duo-mint-sky", "duo-frost", "duo-ember", "duo-berry", "duo-dusk", "duo-royal", "g-aurora", "g-sunset", "g-ice", "g-toxic", "g-ocean", "g-candy", "g-bee", "g-zebra", "g-dashed", "g-dotted", "g-segments", "g-half", "spin-aurora-spin", "spin-dashed-spin", "spin-arc-spin", "spin-comet-spin", "spin-segments-spin", "double", "x-flipped-signature", "x-flipped-frost" };
+        public static readonly string[] FrameIds = new[] { "none", "s-ring", "s-thick", "s-double", "s-inner", "s-gradient", "s-half", "s-stripes", "s-dashed", "s-dotted", "s-segments", "s-square", "s-pixel", "s-pixel-duo", "s-spin-arc", "s-spin-comet", "s-spin-dashed", "s-spin-segments", "s-spin-gradient", "g-rainbow", "g-holo", "g-gilded", "g-quarters", "g-fire", "spin-rainbow-spin", "pixel-rainbow", "green", "ring-red", "ring-violet", "ring-ink", "pixel-gold", "gold", "neon", "pixel", "ring-orange", "ring-yellow", "ring-cyan", "ring-blue", "ring-magenta", "ring-pink", "ring-white", "ring-silver", "ring-lime", "square-green", "square-violet", "square-red", "pixel-blue", "pixel-pink", "pixel-white", "duo-mint-sky", "duo-frost", "duo-ember", "duo-berry", "duo-dusk", "duo-royal", "g-aurora", "g-sunset", "g-ice", "g-toxic", "g-ocean", "g-candy", "g-bee", "g-zebra", "g-dashed", "g-dotted", "g-segments", "g-half", "spin-aurora-spin", "spin-dashed-spin", "spin-arc-spin", "spin-comet-spin", "spin-segments-spin", "double", "x-flipped-signature", "x-flipped-frost" }
+            .Concat(ModularFrameIds()).ToArray();
+
+        /// <summary>#15: frames built from parts, m-&lt;pattern&gt;-&lt;weight&gt;[-gap][-spin]. Mirrors ui-src/profile/frameParts.ts.</summary>
+        public static IEnumerable<string> ModularFrameIds()
+        {
+            foreach (var p in new[] { "solid", "gradient", "half", "stripes", "dashed", "dotted", "segments", "arc", "comet" })
+            foreach (var w in new[] { "thin", "normal", "thick" })
+            foreach (var gap in new[] { false, true })
+            foreach (var spin in new[] { false, true })
+                yield return "m-" + p + "-" + w + (gap ? "-gap" : "") + (spin ? "-spin" : "");
+        }
         public static readonly string[] ItemKinds = { "map", "mod", "skin", "background", "playlist", "game" };
 
         private static readonly Regex HexRe = new Regex("^#[0-9a-fA-F]{6}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);

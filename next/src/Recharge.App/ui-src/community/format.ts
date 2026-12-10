@@ -1,4 +1,5 @@
 /** Community: limits, validation and shaping of hub data. DOM-free, so it is unit-tested directly. */
+import { modularRing } from '../profile/frameParts.js';
 import { validNameColor } from '../lib/library.js';
 
 const MB = 1024 * 1024;
@@ -493,6 +494,8 @@ export function ringFor(frame: string, colors: string[]): Ring | null {
   const c1 = validHex(colors[0]) || '#41f88d';
   const c2 = validHex(colors[1]) || '#c63ed8';
   const base = { square: false, spin: false, weight: 0.08, gap: false };
+  // #15: frames built from parts (profile/frameParts.ts).
+  if (frame.startsWith('m-')) return modularRing(frame, c1, c2);
   if (SOLID[frame]) {
     const square = frame.startsWith('square') || frame.startsWith('pixel');
     return { ...base, background: SOLID[frame], square, weight: frame === 'gold' ? 0.1 : 0.08 };

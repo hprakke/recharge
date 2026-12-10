@@ -2,6 +2,7 @@
 import { buildGradient, parseNameColor, type Profile } from '../community/format.js';
 import { bioPlainText } from './render.js';
 import { EXCLUSIVE_FRAMES } from './exclusive.js';
+import { hubFrame } from './frameParts.js';
 import { defaultExt, frameColorCount, httpsUrl, knownFrame, sanitize, type Ext } from './schema.js';
 
 /** A profile for somebody who has none yet (or a logged-out look at one): built from what the hub stores. */
@@ -42,7 +43,7 @@ export function hubFields(ext: Ext): HubFields {
   const bio = bioPlainText(ext.content.bio);
   return {
     name_color: nameColor,
-    frame: EXCLUSIVE_FRAMES[ext.avatar.frame]?.hubFallback ?? ext.avatar.frame,
+    frame: EXCLUSIVE_FRAMES[ext.avatar.frame]?.hubFallback ?? hubFrame(ext.avatar.frame),
     frame_colors: [...ext.avatar.frameColors, '#41f88d', '#c63ed8'].slice(0, count),
     banner_color: ext.banner.colors[0],
     accent_color: ext.theme.accent ?? '',

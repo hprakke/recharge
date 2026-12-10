@@ -23,6 +23,7 @@ import {
 } from './schema.js';
 import { applySiteIcon, avatarNode, linkInfo } from './render.js';
 import { EXCLUSIVE_ANIMS, EXCLUSIVE_FRAMES, SIGNATURE_PRESETS, ownsStyle } from './exclusive.js';
+import { FRAME_PATTERNS, FRAME_WEIGHTS, frameId, parseFrame, partsOf, type FrameParts } from './frameParts.js';
 import { currentUser } from '../account/session.js';
 
 export interface Env {
@@ -249,13 +250,27 @@ function frameGrid(env: Env, set: (e: Ext, v: string) => void): HTMLElement {
 function avatarPanel(env: Env): HTMLElement[] {
   const { ctx } = env;
   const a = (): Ext['avatar'] => ctx.get().avatar;
+  const setFrame = (e: Ext, v: string): void => {
+    e.avatar.frame = v;
+    const need = frameColorCount(v);
+    const fallback = [e.theme.accent ?? e.name.colors[0] ?? '#41f88d', e.name.colors[1] ?? '#c63ed8'];
+    while (e.avatar.frameColors.length < need) e.avatar.frameColors.push(fallback[e.avatar.frameColors.length]);
+  };
+  // #15: build a frame from parts. Each control changes one part of the current frame (an old frame seeds the
+  // nearest parts), so any tile above is a starting point to tweak.
+  const part = <K extends keyof FrameParts>(key: K, v: FrameParts[K]) => (e: Ext): void => setFrame(e, frameId({ ...partsOf(e.avatar.frame), [key]: v }));
+  const built = (): FrameParts | null => parseFrame(a().frame);
+  const onOff = (on: string, off: string) => [{ value: 'off', label: off }, { value: 'on', label: on }];
   const frameRows: HTMLElement[] = [
-    frameGrid(env, (e, v) => {
-      e.avatar.frame = v;
-      const need = frameColorCount(v);
-      const fallback = [e.theme.accent ?? e.name.colors[0] ?? '#41f88d', e.name.colors[1] ?? '#c63ed8'];
-      while (e.avatar.frameColors.length < need) e.avatar.frameColors.push(fallback[e.avatar.frameColors.length]);
-    }),
+    frameGrid(env, setFrame),
+    segmentedRow(ctx, 'Build: pattern', 'Build your own frame from parts. Start from any tile above, then change a part.', FRAME_PATTERNS.map((p) => ({ value: p.value, label: p.label })),
+      () => built()?.pattern ?? '', (e, v) => part('pattern', v as FrameParts['pattern'])(e), 'custom modular build pattern', true),
+    segmentedRow(ctx, 'Build: thickness', '', FRAME_WEIGHTS.map((w) => ({ value: w.value, label: w.label })),
+      () => built()?.weight ?? '', (e, v) => part('weight', v as FrameParts['weight'])(e), 'custom modular build thickness width', true),
+    segmentedRow(ctx, 'Build: gap', 'A dark gap between the frame and your picture.', onOff('Gap', 'No gap'),
+      () => { const p = built(); return p ? (p.gap ? 'on' : 'off') : ''; }, (e, v) => part('gap', v === 'on')(e), 'custom modular build gap', true),
+    segmentedRow(ctx, 'Build: motion', '', onOff('Spinning', 'Still'),
+      () => { const p = built(); return p ? (p.spin ? 'on' : 'off') : ''; }, (e, v) => part('spin', v === 'on')(e), 'custom modular build spin animated', true),
   ];
   const count = frameColorCount(a().frame);
   for (let i = 0; i < count; i++) frameRows.push(plainColorRow(ctx, 'Frame colour ' + (i + 1), '', () => a().frameColors[i] ?? '#41f88d', (e, v) => { e.avatar.frameColors[i] = v; }, 'frame:' + i, 'ring color'));
