@@ -16,7 +16,6 @@ import { initCallAlerts } from './social/callAlert.js';
 import { initLobbyPresence } from './social/invites.js';
 import { themeAllSelects } from './components/dropdown.js';
 import { initChangelog } from './changelog.js';
-import { initBean } from './bean.js';
 
 const routes: PageRegistry = {
   home: homePage,
@@ -44,7 +43,6 @@ void router.start().then(
   () => { void initChangelog(); }
 );
 void initPerf();
-initBean();
 initUnread();
 initMessageAlerts();
 initCallAlerts();

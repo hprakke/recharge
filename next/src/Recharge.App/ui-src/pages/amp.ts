@@ -30,7 +30,7 @@ async function ampBetaOnly(): Promise<boolean> {
   }
 }
 
-interface LoadResult { id: string; map: string }
+interface LoadResult { id: string; map: string; assets?: Record<string, string> }
 interface SaveResult { id: string }
 
 let teardown: (() => void) | null = null;
@@ -39,7 +39,10 @@ async function open(id: string | undefined): Promise<{ map: AmpMap; id: string |
   if (!id || id === 'new') return { map: emptyMap(), id: null };
   if (id === 'demo' || id === 'demo-play') return { map: demoMap(), id: null };
   const loaded = await call<LoadResult>('amp.load', { id });
-  return { map: fromMapJson(JSON.parse(loaded.map) as Record<string, unknown>), id: loaded.id };
+  const map = fromMapJson(JSON.parse(loaded.map) as Record<string, unknown>);
+  // fill each image's data URL (for drawing) from the bytes the bridge read out of the map's assets/ folder
+  if (loaded.assets) for (const img of map.images) { const url = loaded.assets[img.name]; if (url) img.url = url; }
+  return { map, id: loaded.id };
 }
 
 export const ampPage: PageModule = {
@@ -122,7 +125,12 @@ export const ampPage: PageModule = {
       try {
         const name = nameInput.value.trim() || 'Untitled map';
         editor.map.name = name;
-        const result = await call<SaveResult>('amp.save', { ...(mapId ? { id: mapId } : {}), name, map: JSON.stringify(toMapJson(editor.map)) });
+        // freshly uploaded images (not yet on disk) ride along as base64; the bridge writes them to the map's assets/ folder
+        const assets = editor.map.images
+          .filter((i) => i.dirty && i.url)
+          .map((i) => ({ name: i.name, b64: i.url.slice(i.url.indexOf(',') + 1) }));
+        const result = await call<SaveResult>('amp.save', { ...(mapId ? { id: mapId } : {}), name, map: JSON.stringify(toMapJson(editor.map)), ...(assets.length ? { assets } : {}) });
+        for (const i of editor.map.images) i.dirty = false;
         if (!mapId) window.history.replaceState(null, '', '#/amp/' + encodeURIComponent(result.id));
         mapId = result.id;
         clearPreviewCache();
