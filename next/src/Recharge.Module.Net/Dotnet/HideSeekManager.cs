@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using TMPro;
 using UnityEngine;
@@ -172,6 +173,30 @@ internal sealed class HideSeekManager
 				if (!_seekers.Contains(p.id)) count++;
 		if (!_seekers.Contains(_localId)) count++;
 		return count;
+	}
+
+	public bool IsOver => Active && _phase == Phase.Over;
+
+	/// <summary>Places once the round is over, for ranked. Tag: by time as "it", least first. Hide &amp; Seek: the winning
+	/// side shares 1st, the other side 2nd.</summary>
+	public Dictionary<int, int> Placements()
+	{
+		var ids = new List<int> { _localId };
+		var mgr = MpNetworkManager.Instance;
+		if (mgr != null) foreach (var p in mgr.LastSnapshotPlayers) ids.Add(p.id);
+		var places = new Dictionary<int, int>();
+		if (_tag)
+		{
+			var order = ids.OrderBy(id => _itSeconds.TryGetValue(id, out var t) ? t : 0f).ToList();
+			for (int i = 0; i < order.Count; i++)
+			{
+				float t = _itSeconds.TryGetValue(order[i], out var a) ? a : 0f;
+				float prev = i > 0 && _itSeconds.TryGetValue(order[i - 1], out var b) ? b : -1f;
+				places[order[i]] = i > 0 && Mathf.Abs(t - prev) < 0.5f ? places[order[i - 1]] : i + 1;
+			}
+		}
+		else foreach (var id in ids) places[id] = _seekers.Contains(id) == _hidersWon ? 2 : 1;
+		return places;
 	}
 
 	public void End()

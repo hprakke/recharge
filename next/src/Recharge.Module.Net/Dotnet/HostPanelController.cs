@@ -184,6 +184,10 @@ internal class HostPanelController : MonoBehaviour
 		_rosterRows.sizeDelta = new Vector2(400, 72);
 		_rosterKey = null;
 
+		_rankedButton = AddButton(content, "HostPanel_Ranked", new Vector2(-212, -125), new Vector2(140, 60), "Ranked: Off",
+			16f, Color.white, TextAlignmentOptions.Center, () => _rankedNext = !_rankedNext).GetComponent<Button>();
+		AddButton(content, "HostPanel_Ranks", new Vector2(212, -125), new Vector2(140, 60), "Ranks (F6)",
+			16f, Color.white, TextAlignmentOptions.Center, RankedUi.TogglePanel);
 		_startButton = AddButton(content, "HostPanel_Start", new Vector2(0, -125), new Vector2(260, 60), "Start Playing",
 			22f, PanelWidgets.DefaultAccentColor, TextAlignmentOptions.Center, OnStartOrStopClicked).GetComponent<Button>();
 		_statusText = AddLabel(content, "HostPanelStatus", new Vector2(0, -185), new Vector2(560, 40), "",
@@ -238,6 +242,7 @@ internal class HostPanelController : MonoBehaviour
 			Mode.Normal => Mode.Coop,
 			Mode.Coop => Mode.HideAndSeek,
 			Mode.HideAndSeek => Mode.Tag,
+			Mode.Tag => Mode.BattleRoyale,
 			_ => Mode.Normal,
 		};
 		_selectedSaveName = null;
@@ -503,8 +508,15 @@ internal class HostPanelController : MonoBehaviour
 		if (_modeButton != null)
 		{
 			_modeButton.interactable = canConfigure;
-			var modeLabel = _mode == Mode.Coop ? "Co-op" : IsChaseMode ? "Hide & Seek" : _mode == Mode.Tag ? "Tag" : "Normal";
+			var modeLabel = _mode == Mode.Coop ? "Co-op" : _mode == Mode.HideAndSeek ? "Hide & Seek" : _mode == Mode.Tag ? "Tag" : _mode == Mode.BattleRoyale ? "Battle Royale" : "Normal";
 			SetButtonText(_modeButton.gameObject, "Mode:\n" + modeLabel);
+		}
+		if (_rankedButton != null)
+		{
+			bool rankable = RankedModeOf(_mode) != null;
+			_rankedButton.interactable = canConfigure && rankable;
+			bool on = _roundActive ? _roundRanked : _rankedNext && rankable;
+			SetButtonText(_rankedButton.gameObject, rankable ? "Ranked:\n" + (on ? "On" : "Off") : "Ranked:\nn/a");
 		}
 		if (_mapButton != null)
 		{
@@ -554,11 +566,13 @@ internal class HostPanelController : MonoBehaviour
 			if (mgr != null && inLobby)
 			{
 				bool selfReady = _readyStates.TryGetValue(mgr.LocalPlayerId, out var sr) && sr;
-				lines.Add(MpNetworkManager.SanitizeForRichText(MpNetworkManager.GetDisplayName()) + ": " + (selfReady ? "Ready" : "Waiting"));
+				var mine = RankedService.LocalBadgeMarkup();
+				lines.Add(MpNetworkManager.SanitizeForRichText(MpNetworkManager.GetDisplayName()) + ": " + (selfReady ? "Ready" : "Waiting") + (mine != null ? "   " + mine : ""));
 				foreach (var p in mgr.LastSnapshotPlayers)
 				{
 					bool ready = _readyStates.TryGetValue(p.id, out var rr) && rr;
-					lines.Add(MpNetworkManager.SanitizeForRichText(p.name ?? ("Player " + p.id)) + ": " + (ready ? "Ready" : "Waiting"));
+					var badge = RankedService.BadgeMarkup(p.id);
+					lines.Add(MpNetworkManager.SanitizeForRichText(p.name ?? ("Player " + p.id)) + ": " + (ready ? "Ready" : "Waiting") + (badge != null ? "   " + badge : ""));
 				}
 			}
 			UpdateRoster(lines);
@@ -599,9 +613,9 @@ internal class HostPanelController : MonoBehaviour
 			: new Color(1f, 1f, 1f, 0.8f));
 	}
 
-	private enum Mode { Normal, Coop, HideAndSeek, Tag }
+	private enum Mode { Normal, Coop, HideAndSeek, Tag, BattleRoyale }
 	// Hide & Seek and Tag share the chase manager, the seeker pick and the round timings (#37).
-	private bool IsChaseMode => IsChaseMode || _mode == Mode.Tag;
+	private bool IsChaseMode => _mode == Mode.HideAndSeek || _mode == Mode.Tag;
 	private readonly CoopManager _coop = new CoopManager();
 	private readonly HideSeekManager _hideSeek = new HideSeekManager();
 	private readonly NormalMode _normal = new NormalMode();
@@ -610,6 +624,22 @@ internal class HostPanelController : MonoBehaviour
 	private float _roundHideSeconds = 20f;
 	private float _roundSeekSeconds = 120f;
 	private bool _pendingHideSeekStart;
+	private readonly BattleRoyaleMode _br = new BattleRoyaleMode();
+	private bool _pendingBrStart;
+	private List<int> _roundPlayers = new List<int>();
+	private bool _rankedNext;          // host: the next round is ranked
+	private bool _roundRanked;
+	private bool _roundScored;
+	private Button _rankedButton;
+
+	// Ranked counts for the free-for-all modes only (#ranked).
+	private static Recharge.Net.RankedMode? RankedModeOf(Mode m) => m switch
+	{
+		Mode.BattleRoyale => Recharge.Net.RankedMode.BattleRoyale,
+		Mode.Tag => Recharge.Net.RankedMode.Tag,
+		Mode.HideAndSeek => Recharge.Net.RankedMode.HideAndSeek,
+		_ => null,
+	};
 	private const float TagCountdownSeconds = 3f; // Tag has no hiding phase: a short "get ready" before "it" can tag
 	private Mode _mode = Mode.Normal;
 	private bool _roundActive;
@@ -669,6 +699,9 @@ internal class HostPanelController : MonoBehaviour
 		var mgr = MpNetworkManager.Instance;
 		if (mgr == null) return;
 		HandlePanelKey(mgr);
+		var kb6 = Keyboard.current;
+		if (kb6 != null && kb6[Key.F6].wasPressedThisFrame) RankedUi.TogglePanel();
+		if (RankedUi.PanelOpen && kb6 != null && kb6[Key.Escape].wasPressedThisFrame) RankedUi.ClosePanel();
 
 		mgr.OnGameMessage -= OnGameMessage;
 		mgr.OnGameMessage += OnGameMessage;
@@ -681,6 +714,7 @@ internal class HostPanelController : MonoBehaviour
 				_localMovement = playerGo.GetComponent<Movement>();
 				if (_mode == Mode.Coop && _localMovement != null) _coop.RefreshSceneReferences(_localMovement);
 				if (IsChaseMode && _localMovement != null) _hideSeek.RefreshLocalMovement(_localMovement);
+				if (_mode == Mode.BattleRoyale && _localMovement != null) _br.RefreshLocalMovement(_localMovement);
 				if (_mode != Mode.Coop && _localMovement != null && _lastAppliedAbilities != null)
 					_normal.Apply(_localMovement, _lastAppliedAbilities);
 				if (_roundActive && _localMovement != null) TeleportLocalPlayerToStartSpawn();
@@ -740,8 +774,23 @@ internal class HostPanelController : MonoBehaviour
 		else if (IsChaseMode && _hideSeek.Active)
 		{
 			_hideSeek.Tick(Time.unscaledDeltaTime, mgr.SendGameMessage);
+			if (_hideSeek.IsOver) ScoreRound(_hideSeek.Placements());
+		}
+		else if (_mode == Mode.BattleRoyale && _br.Active)
+		{
+			_br.Tick(Time.unscaledDeltaTime, mgr.SendGameMessage);
+			if (_br.Over) ScoreRound(_br.Placements());
 		}
 	}
+
+	private void ScoreRound(Dictionary<int, int> placements)
+	{
+		if (_roundScored) return;
+		_roundScored = true;
+		if (_roundRanked) RankedService.Finish(MpNetworkManager.Instance?.LocalPlayerId ?? -1, placements);
+	}
+
+	private static void mgrSend(JObject msg) => MpNetworkManager.Instance?.SendGameMessage(msg);
 
 	private void OnGameMessage(int from, JObject payload)
 	{
@@ -761,7 +810,7 @@ internal class HostPanelController : MonoBehaviour
 			_lastAppliedRoundFrom = from;
 
 			var modeStr = (string)payload["mode"];
-			_mode = modeStr == "coop" ? Mode.Coop : modeStr == "hideseek" ? Mode.HideAndSeek : modeStr == "tag" ? Mode.Tag : Mode.Normal;
+			_mode = modeStr == "coop" ? Mode.Coop : modeStr == "hideseek" ? Mode.HideAndSeek : modeStr == "tag" ? Mode.Tag : modeStr == "br" ? Mode.BattleRoyale : Mode.Normal;
 			if (IsChaseMode)
 			{
 				_roundSeekerId = payload["seekerId"]?.Value<int>() ?? -1;
@@ -787,6 +836,12 @@ internal class HostPanelController : MonoBehaviour
 			_lastAppliedAbilities = _pendingAbilities;
 			_pendingModeStart = _mode == Mode.Coop;
 			_pendingHideSeekStart = IsChaseMode;
+			_pendingBrStart = _mode == Mode.BattleRoyale;
+			_roundPlayers = (payload["players"] as JArray)?.Select(t => t.Value<int>()).ToList() ?? new List<int>();
+			_roundRanked = payload["ranked"]?.Value<bool>() == true && RankedModeOf(_mode) != null;
+			_roundScored = false;
+			if (_roundRanked) RankedService.BeginRound(RankedModeOf(_mode).Value, mgrSend);
+			else RankedService.EndRound();
 			TryStartModeEconomy();
 			TryApplyPendingAbilities();
 			_pendingTeleportToStart = true;
@@ -812,6 +867,14 @@ internal class HostPanelController : MonoBehaviour
 		else if (kind == "hs_tag")
 		{
 			_hideSeek.OnMessage(payload);
+		}
+		else if (kind == "br_shot" || kind == "br_hit" || kind == "br_dead")
+		{
+			_br.OnMessage(from, payload, mgrSend);
+		}
+		else if (kind == "rk")
+		{
+			RankedService.OnRk(from, payload, _roundRanked ? mgrSend : null);
 		}
 	}
 
@@ -866,6 +929,20 @@ internal class HostPanelController : MonoBehaviour
 			}
 			catch (System.Exception e) { Debug.LogError("[HostPanel] Coop.Begin failed: " + e); }
 		}
+		if (_pendingBrStart)
+		{
+			_pendingBrStart = false;
+			try
+			{
+				var mgrInst = MpNetworkManager.Instance;
+				double zx = _roundSpawnX, zy = _roundSpawnY;
+				if (!_hasRoundSpawn) MpOrigin.ToWorld(_localMovement.transform.position, out zx, out zy);
+				var others = _roundPlayers.Where(id => id != mgrInst.LocalPlayerId);
+				if (!others.Any()) others = mgrInst.LastSnapshotPlayers.Select(p => p.id).ToList();
+				_br.Begin(mgrInst.LocalPlayerId, _localMovement, others, zx, zy);
+			}
+			catch (System.Exception e) { Debug.LogError("[HostPanel] BattleRoyale.Begin failed: " + e); }
+		}
 		if (_pendingHideSeekStart)
 		{
 			_pendingHideSeekStart = false;
@@ -894,6 +971,10 @@ internal class HostPanelController : MonoBehaviour
 		if (_mode == Mode.Coop) _coop.End(MpNetworkManager.Instance?.IsHost ?? false);
 		_hideSeek.End();
 		_pendingHideSeekStart = false;
+		_br.End();
+		_pendingBrStart = false;
+		_roundRanked = false;
+		RankedService.EndRound();
 	}
 
 	private bool _pendingMenuClose;
@@ -1101,6 +1182,7 @@ internal class HostPanelController : MonoBehaviour
 		_roundPlayerCount = everyone.Count;
 		if (IsChaseMode)
 			_roundSeekerId = everyone[Random.Range(0, everyone.Count)];
+		_roundPlayers = everyone;
 		Debug.Log($"[HostPanel] sending start: roundId={_sentRoundId} mode={_mode} everyone=[{string.Join(",", everyone)}] localId={mgr.LocalPlayerId}");
 		var startMsg = new JObject
 		{
@@ -1113,6 +1195,8 @@ internal class HostPanelController : MonoBehaviour
 			["saveName"] = _selectedSaveName,
 			["roundId"] = _sentRoundId,
 			["playerCount"] = _roundPlayerCount,
+			["ranked"] = _rankedNext && RankedModeOf(_mode) != null,
+			["players"] = new JArray(everyone),
 		};
 		if (IsChaseMode)
 		{
@@ -1150,6 +1234,8 @@ internal class HostPanelController : MonoBehaviour
 			["saveName"] = _selectedSaveName,
 			["roundId"] = _sentRoundId,
 			["playerCount"] = _roundPlayerCount,
+			["ranked"] = _roundRanked,
+			["players"] = new JArray(_roundPlayers),
 		};
 		if (IsChaseMode)
 		{
@@ -1163,6 +1249,6 @@ internal class HostPanelController : MonoBehaviour
 		mgr.SendGameMessage(resend);
 	}
 
-	private static string ModeWire(Mode mode) => mode == Mode.Coop ? "coop" : mode == Mode.HideAndSeek ? "hideseek" : mode == Mode.Tag ? "tag" : "normal";
+	private static string ModeWire(Mode mode) => mode == Mode.Coop ? "coop" : mode == Mode.HideAndSeek ? "hideseek" : mode == Mode.Tag ? "tag" : mode == Mode.BattleRoyale ? "br" : "normal";
 
 }
