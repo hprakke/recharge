@@ -941,6 +941,22 @@ canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); heig
 .review-details { display: grid; gap: 2px; font-size: 13px; }
 .review-row .error, .review-section .error { color: var(--danger); }
 .review-reason { width: 100%; box-sizing: border-box; margin-top: 8px; }
+/* #26: review checklist, queue filters, reason templates */
+.review-row { border-left-width: 4px; }
+.review-row.is-ok { border-left-color: var(--green); }
+.review-row.is-warn { border-left-color: #e8c14b; }
+.review-row.is-fail { border-left-color: var(--danger); }
+.review-checks { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; padding: 0; list-style: none; font-size: 13px; }
+.review-check { padding: 1px 8px 1px 6px; border-radius: 999px; border: 1px solid var(--line); }
+.review-check::before { margin-right: 5px; font-weight: 700; }
+.review-check.is-ok { color: var(--green); }
+.review-check.is-ok::before { content: '\2713'; }
+.review-check.is-warn { color: #e8c14b; }
+.review-check.is-warn::before { content: '!'; }
+.review-check.is-fail { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, transparent); }
+.review-check.is-fail::before { content: '\2715'; }
+.review-filters, .review-templates { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.review-filters .chip.is-on { border-color: var(--green); color: var(--green); }
 .detail-source-row { margin-top: 10px; }
 #topbar-bell { position: relative; }
 .bell-badge { position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--magenta); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }

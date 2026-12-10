@@ -10,6 +10,7 @@ import { HubError, hubJson } from '../community/api.js';
 import { githubRepoUrl, repoLabel } from '../lib/sourceUrl.js';
 import { KIND_LABEL, type Kind } from '../lib/library.js';
 import { libraryKind } from '../community/format.js';
+import { addReason, filterQueue, queueOrder, REASON_TEMPLATES, reviewChecks, suggestedReasons, verdict, type QueueFilter } from './reviewChecks.js';
 
 export interface PendingSubmission {
   id: string;
@@ -81,10 +82,19 @@ function openRepo(url: string): void {
   call('open.url', { url }).catch((error) => toast(describeError(error), 'error'));
 }
 
-function askReason(name: string, onSend: (reason: string) => Promise<void>): void {
+function askReason(item: PendingSubmission, onSend: (reason: string) => Promise<void>): void {
+  const name = item.name;
   const box = h('textarea', { className: 'review-reason', attrs: { rows: '4', maxlength: String(REASON_MAX), placeholder: 'Why is it not approved?' } }) as HTMLTextAreaElement;
   const error = h('p', { className: 'detail-status error', attrs: { role: 'alert' } });
-  const body = h('div', {}, h('p', { className: 'dim', text: 'The uploader sees this reason next to "' + name + '".' }), box, error);
+  // #26: one-click reasons, the ones matching this submission's flagged checks first
+  const chips = h('div', { className: 'review-templates' });
+  for (const id of suggestedReasons(item)) {
+    const t = REASON_TEMPLATES.find((x) => x.id === id)!;
+    const chip = h('button', { className: 'chip', text: t.label, title: t.text, attrs: { type: 'button' } });
+    chip.addEventListener('click', () => { box.value = addReason(box.value, id).slice(0, REASON_MAX); box.focus(); });
+    chips.appendChild(chip);
+  }
+  const body = h('div', {}, h('p', { className: 'dim', text: 'The uploader sees this reason next to "' + name + '".' }), chips, box, error);
   let busy = false;
   modal({
     title: 'Reject ' + name,
@@ -118,6 +128,13 @@ function row(item: PendingSubmission, refresh: () => void): HTMLElement {
   meta.appendChild(h('span', { text: 'by ' + (item.uploader || 'unknown') + (item.createdAt ? ', ' + relativeTime(item.createdAt) : '') }));
   root.appendChild(meta);
   if (item.description) root.appendChild(h('p', { className: 'review-desc', text: item.description }));
+  // #26: what a reviewer checks first, worked out from the submission
+  const checks = reviewChecks(item);
+  const worst = verdict(checks);
+  root.classList.add('is-' + worst);
+  const list = h('ul', { className: 'review-checks' });
+  for (const c of checks) list.appendChild(h('li', { className: 'review-check is-' + c.level, text: c.text }));
+  root.appendChild(list);
 
   const details = h('div', { className: 'review-details' });
   if (item.sourceUrl) {
@@ -137,7 +154,7 @@ function row(item: PendingSubmission, refresh: () => void): HTMLElement {
   const approve = button('Approve', { kind: 'primary', icon: 'check' });
   const reject = button('Reject', { kind: 'danger' });
   const setBusy = (busy: boolean): void => { approve.disabled = busy; reject.disabled = busy; };
-  approve.addEventListener('click', () => {
+  const doApprove = (): void => {
     setBusy(true);
     status.className = 'detail-status dim';
     status.textContent = 'Approving…';
@@ -145,9 +162,18 @@ function row(item: PendingSubmission, refresh: () => void): HTMLElement {
       toast(item.name + ' is now public', 'success');
       refresh();
     }, (e) => { setBusy(false); status.className = 'detail-status error'; status.textContent = describeError(e); });
+  };
+  approve.addEventListener('click', () => {
+    if (worst !== 'fail') { doApprove(); return; }
+    // a failed check needs a second look before it goes public
+    modal({
+      title: 'Approve ' + item.name + '?',
+      body: h('div', {}, h('p', { text: 'These checks failed:' }), h('ul', {}, ...checks.filter((c) => c.level === 'fail').map((c) => h('li', { text: c.text })))),
+      actions: [{ label: 'Cancel', kind: 'ghost' }, { label: 'Approve anyway', kind: 'danger', onClick: () => { doApprove(); return undefined; } }],
+    });
   });
   reject.addEventListener('click', () => {
-    askReason(item.name, async (reason) => {
+    askReason(item, async (reason) => {
       setBusy(true);
       try {
         await hubJson('POST', '/api/admin/submissions/' + encodeURIComponent(item.id) + '/reject', { reason });
@@ -167,6 +193,7 @@ function row(item: PendingSubmission, refresh: () => void): HTMLElement {
 /** The "Pending review" section; empty (and hidden) when there is nothing waiting or the account is not an admin. */
 export function pendingReviewView(onChange: () => void = () => undefined): { element: HTMLElement; load(): Promise<void> } {
   const root = h('section', { className: 'review-section', hidden: true });
+  let filter: QueueFilter = 'all';
   async function load(): Promise<void> {
     try {
       const items = normalizePending(await hubJson('GET', '/api/admin/submissions/pending'));
@@ -174,9 +201,25 @@ export function pendingReviewView(onChange: () => void = () => undefined): { ele
       root.hidden = items.length === 0;
       if (items.length === 0) return;
       root.appendChild(h('h3', { className: 'detail-h', text: 'Pending review (' + items.length + ')' }));
+      const ordered = queueOrder(items);
       const list = h('div', { className: 'review-list' });
       const refresh = (): void => { void load(); onChange(); };
-      for (const item of items) list.appendChild(row(item, refresh));
+      // #26: filters over the queue (oldest first)
+      const bar = h('div', { className: 'review-filters', attrs: { role: 'radiogroup', 'aria-label': 'Show' } });
+      const FILTERS: Array<[QueueFilter, string]> = [['all', 'All'], ['flagged', 'Flagged'], ['new', 'New'], ['updates', 'Updates']];
+      const paint = (): void => {
+        const shown = filterQueue(ordered, filter);
+        list.replaceChildren(...(shown.length ? shown.map((item) => row(item, refresh)) : [h('p', { className: 'dim', text: 'Nothing here.' })]));
+        for (const b of Array.from(bar.children) as HTMLElement[]) b.classList.toggle('is-on', b.dataset.value === filter);
+      };
+      for (const [value, label] of FILTERS) {
+        const count = filterQueue(ordered, value).length;
+        const b = h('button', { className: 'chip', text: label + ' ' + count, dataset: { value }, attrs: { type: 'button' } });
+        b.addEventListener('click', () => { filter = value; paint(); });
+        bar.appendChild(b);
+      }
+      root.appendChild(bar);
+      paint();
       root.appendChild(list);
     } catch (error) {
       root.replaceChildren();
