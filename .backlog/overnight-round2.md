@@ -16,16 +16,16 @@ Same rules as round 1 (local only, no live writes, no game runs, tests for every
 - [ ] B10. Select-all-of-kind (all spikes, all triggers…)
 
 ## Library / Home (C)
-- [ ] C1. Collections: make named lists of items, add/remove from the detail panel
-- [ ] C2. "Played" mark and a personal 1–5 star rating, kept locally
-- [ ] C3. Item detail: what changed between installed and hub version (version, date, size)
-- [ ] C4. Offline banner and last-known lists when the hub can't be reached
-- [ ] C5. Home: "What's new in Recharge" card from the changelog
-- [ ] C6. Home: featured map of the week (seeded by ISO week)
-- [ ] C7. Modpack share code: export installed mods/skins as a code, import shows what to install
-- [ ] C8. Library: sort by "recently installed"
-- [ ] C9. Library: hide items (not interested), with a "Show hidden" toggle
-- [ ] C10. Detail panel: keyboard next/previous item (J/K)
+- [x] C1. Collections: make named lists of items, add/remove from the detail panel
+- [x] C2. "Played" mark and a personal 1–5 star rating, kept locally
+- [x] C3. Item detail: what changed between installed and hub version (version, date, size)
+- [x] C4. Offline banner and last-known lists when the hub can't be reached
+- [x] C5. Home: "What's new in Recharge" card from the changelog
+- [x] C6. Home: featured map of the week (seeded by ISO week)
+- [x] C7. Modpack share code: export installed mods/skins as a code, import shows what to install
+- [-] C8. Library: sort by "recently installed"
+- [x] C9. Library: hide items (not interested), with a "Show hidden" toggle
+- [x] C10. Detail panel: keyboard next/previous item (J/K)
 
 ## Social (E)
 - [ ] E1. Emoji picker: recently used row
