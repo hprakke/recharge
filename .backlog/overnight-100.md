@@ -5,24 +5,24 @@ runs. Every item gets a unit test or a local app check. Status: `[ ]` todo, `[x]
 existed, `[-]` dropped (reason).
 
 ## Amplifier editor (A)
-- [ ] A1. Autosave drafts every 30 s to local storage, with a "Recover unsaved map?" prompt after a crash
-- [ ] A2. Minimap overlay (toggle M) showing the whole map and the camera box; click to jump
-- [ ] A3. Keyboard shortcut sheet (`?`) listing every editor key
-- [ ] A4. Copy / cut / paste a selection between maps (Ctrl+C/X/V, app clipboard)
-- [ ] A5. Export the current view or whole map as PNG
-- [ ] A6. Map statistics panel: tiles, spikes, triggers, movers, estimated size
-- [ ] A7. Map validation: warnings for no spawn, no finish, unreachable triggers, overlapping movers
-- [ ] A8. Recent maps list on the editor start screen
-- [ ] A9. Grid toggle and grid opacity setting
-- [ ] A10. Zoom presets (fit map, 100 %, 200 %) and zoom readout
-- [ ] A11. Cursor tile coordinate readout in the status bar
-- [ ] A12. Layer visibility toggles (tiles / deco / triggers / movers)
-- [ ] A13. Duplicate-in-place for selections (Ctrl+D)
-- [ ] A14. Undo history list (click to jump back)
-- [ ] A15. Map templates for new maps (empty, flat floor, boxed room)
-- [ ] A16. Co-edit: chat line inside a co-editing room
-- [ ] A17. Co-edit: follow a peer's camera
-- [ ] A18. Co-edit: room code copy button and QR-free join link
+- [x] A1. Autosave drafts every 30 s to local storage, with a "Recover unsaved map?" prompt after a crash
+- [x] A2. Minimap overlay (toggle M) showing the whole map and the camera box; click to jump
+- [x] A3. Keyboard shortcut sheet (`?`) listing every editor key
+- [x] A4. Copy / cut / paste a selection between maps (Ctrl+C/X/V, app clipboard)
+- [x] A5. Export the current view or whole map as PNG
+- [x] A6. Map statistics panel: tiles, spikes, triggers, movers, estimated size
+- [x] A7. Map validation: warnings for no spawn, no finish, unreachable triggers, overlapping movers
+- [x] A8. Recent maps list on the editor start screen
+- [x] A9. Grid toggle and grid opacity setting
+- [x] A10. Zoom presets (fit map, 100 %, 200 %) and zoom readout
+- [=] A11. Cursor tile coordinate readout in the status bar
+- [x] A12. Layer visibility toggles (tiles / deco / triggers / movers)
+- [x] A13. Duplicate-in-place for selections (Ctrl+D)
+- [x] A14. Undo history list (click to jump back)
+- [x] A15. Map templates for new maps (empty, flat floor, boxed room)
+- [x] A16. Co-edit: chat line inside a co-editing room
+- [x] A17. Co-edit: follow a peer's camera
+- [x] A18. Co-edit: room code copy button and QR-free join link
 
 ## Library (L)
 - [x] L1. Favourites (star an item; Favourites chip)
