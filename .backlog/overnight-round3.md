@@ -16,28 +16,28 @@ Same rules as rounds 1–2 (local only, no live writes, no game runs, tests for 
 - [ ] G10. Bulk replace one tile set with another across the map (with preview count)
 
 ## Library / Home / Notebook (J)
-- [ ] J1. Library: compare two items side by side (size, version, author, tags)
-- [ ] J2. Library: "Recently viewed" row (last 10 opened detail panels)
-- [ ] J3. Home: personal stats card (items installed, maps played, hours in Recharge — local counts)
-- [ ] J4. Home: daily random map pick with reroll (seeded by date)
-- [ ] J5. Notebook: tags on notes + filter by tag
-- [ ] J6. Notebook: pin notes to the top
-- [ ] J7. Notebook: export all notes as Markdown file
-- [ ] J8. Library: tag cloud filter (most-used tags, click to filter)
-- [ ] J9. Library: bulk select + uninstall / update selected
-- [ ] J10. Library: author page (all items by an author) from the detail panel
+- [x] J1. Library: compare two items side by side (size, version, author, tags)
+- [x] J2. Library: "Recently viewed" row (last 10 opened detail panels)
+- [x] J3. Home: personal stats card (items installed, maps played, hours in Recharge — local counts)
+- [x] J4. Home: daily random map pick with reroll (seeded by date)
+- [x] J5. Notebook: tags on notes + filter by tag
+- [x] J6. Notebook: pin notes to the top
+- [x] J7. Notebook: export all notes as Markdown file
+- [x] J8. Library: tag cloud filter (most-used tags, click to filter)
+- [x] J9. Library: bulk select + uninstall / update selected
+- [x] J10. Library: author page (all items by an author) from the detail panel
 
 ## Social / Community (K)
-- [ ] K1. Message search inside a DM / channel (server-side, paged)
-- [ ] K2. Pinned messages per channel (server-stored, pin/unpin by mods)
-- [ ] K3. Slow mode per channel (server-enforced seconds between messages)
-- [ ] K4. Typing indicator in DMs and channels
-- [ ] K5. Message reactions summary: hover shows who reacted
-- [ ] K6. Forum/community: thread bookmarks (local) with a Bookmarks tab
-- [ ] K7. Server welcome message shown to new members (server-stored, set by owner)
-- [ ] K8. Friend list: sort/group by online, playing, offline
-- [ ] K9. Unread jump: "jump to first unread" bar in long channels
-- [ ] K10. Draft per conversation survives switching (extend community draft to DMs/channels)
+- [=] K1. Message search inside a DM / channel (server-side, paged) (round 1 S-items)
+- [=] K2. Pinned messages per channel (server-stored, pin/unpin by mods) (round 1 S-items)
+- [=] K3. Slow mode per channel (server-enforced seconds between messages) (round 1 S-items)
+- [=] K4. Typing indicator in DMs and channels (round 1 S-items)
+- [=] K5. Message reactions summary: hover shows who reacted (round 1 S-items)
+- [x] K6. Forum/community: thread bookmarks (local) with a Bookmarks tab
+- [x] K7. Server welcome message shown to new members (server-stored, set by owner)
+- [x] K8. Friend list: sort/group by online, playing, offline
+- [=] K9. Unread jump: "jump to first unread" bar in long channels (round 1 S-items)
+- [x] K10. Draft per conversation survives switching (extend community draft to DMs/channels)
 
 ## In-game (M) — build + stage, in-game check pending the user
 - [ ] M1. Practice mode: save/load position at checkpoint (single player only; off in multiplayer)
