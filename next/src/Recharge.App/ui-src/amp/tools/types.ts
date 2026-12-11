@@ -2,6 +2,7 @@
 import type { Camera } from '../core/camera.js';
 import type { AmpMap } from '../core/map.js';
 import type { Cell } from '../core/types.js';
+import type { Clip } from '../clipboard.js';
 
 export interface EditorState {
   /** The active picker entry. */
@@ -21,6 +22,8 @@ export interface EditorState {
   course?: number;
   /** B2: the snap step (level units) for off-grid values like a trigger zone's size; 0: off. */
   snap?: number;
+  /** G4: the stamp the Stamp tool places (picked in the Stamps panel); null: none picked. */
+  stamp?: Clip | null;
 }
 
 export interface PointerInfo {

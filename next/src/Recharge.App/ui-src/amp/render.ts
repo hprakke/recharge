@@ -8,6 +8,7 @@ import type { AmpMap } from './core/map.js';
 import { dataLayer } from './core/layers.js';
 import { CELL, cellKey, parseKey, type Cell } from './core/types.js';
 import { drawBackdrop, type BackdropId } from './backdrop.js';
+import { opacityOf, type LayerOpacity } from './core/layerview.js';
 
 export const CHUNK = 16;
 const CHUNK_PX = CHUNK * CELL;
@@ -21,17 +22,20 @@ const COLORS = {
 const chunkOf = (x: number): number => Math.floor(x / CHUNK);
 
 /** Draw the (non-live) content of cell (x, y) of every visible layer, bottom layer first. Shared by the chunk cache and the thumbnail renderer.
- *  `hidden`: content layers (plain ids, e.g. "blocks") not to draw (A12). */
-export function drawCell(env: DrawEnv, map: AmpMap, x: number, y: number, sx: number, sy: number, size: number, hidden?: ReadonlySet<string>): void {
+ *  `hidden`: content layers (plain ids, e.g. "blocks") not to draw (A12). `alpha` (G1): editor layers drawn faded. */
+export function drawCell(env: DrawEnv, map: AmpMap, x: number, y: number, sx: number, sy: number, size: number, hidden?: ReadonlySet<string>, alpha?: LayerOpacity): void {
   const key = cellKey(x, y);
   for (const layer of map.layerDefs) {
     if (!layer.visible) continue;
+    const a = alpha ? opacityOf(alpha, layer.id) : 1;
+    if (a < 1) { env.ctx.save(); env.ctx.globalAlpha *= a; }
     for (const c of CONTENT) {
       if (c.layer === COURSE || c.live || hidden?.has(c.layer)) continue;
       const dl = dataLayer(c.layer, layer.id);
       const v = map.get(dl, key);
       if (v !== undefined) c.draw(env, map, x, y, v, sx, sy, size, dl);
     }
+    if (a < 1) env.ctx.restore();
   }
 }
 
@@ -48,9 +52,11 @@ function hasCellContent(map: AmpMap, key: string, hidden?: ReadonlySet<string>):
  * The live content (scenery, moving platforms): drawn entry by entry because it spills over its cell. `under` is what sits behind the
  * cell picture (background-role layers); `over` is the rest. `at` gives a cell's top-left corner in pixels.
  */
-export function drawLive(env: DrawEnv, map: AmpMap, at: (x: number, y: number) => [number, number], size: number, phase: 'under' | 'over', view?: { x0: number; x1: number; y0: number; y1: number }, skip?: (c: ContentType) => boolean): void {
+export function drawLive(env: DrawEnv, map: AmpMap, at: (x: number, y: number) => [number, number], size: number, phase: 'under' | 'over', view?: { x0: number; x1: number; y0: number; y1: number }, skip?: (c: ContentType) => boolean, alpha?: LayerOpacity): void {
   for (const layer of map.layerDefs) {
     if (!layer.visible) continue;
+    const a = alpha ? opacityOf(alpha, layer.id) : 1;
+    if (a < 1) { env.ctx.save(); env.ctx.globalAlpha *= a; }
     for (const c of CONTENT) {
       if (!c.live || skip?.(c)) continue;
       // scenery behind the ground: back layers, and the main layer's scenery too (the game draws it behind the tiles)
@@ -66,6 +72,7 @@ export function drawLive(env: DrawEnv, map: AmpMap, at: (x: number, y: number) =
         c.draw(env, map, cell.x, cell.y, v, sx, sy, size, dl);
       }
     }
+    if (a < 1) env.ctx.restore();
   }
 }
 
@@ -77,6 +84,8 @@ export class ChunkCache {
   drawn = 0;
   /** A12: content layers not drawn (set through setHidden, which drops the pictures). */
   private hidden: ReadonlySet<string> = new Set();
+  /** G1: editor layers drawn faded (set through setOpacity, which drops the pictures). */
+  private alpha: LayerOpacity = {};
 
   constructor(map: AmpMap, atlas: Atlas) {
     this.map = map;
@@ -87,6 +96,7 @@ export class ChunkCache {
   setAtlas(atlas: Atlas): void { this.atlas = atlas; this.chunks.clear(); }
   clear(): void { this.chunks.clear(); }
   setHidden(hidden: ReadonlySet<string>): void { this.hidden = hidden; this.chunks.clear(); }
+  setOpacity(alpha: LayerOpacity): void { this.alpha = alpha; this.chunks.clear(); }
 
   /** A cell changed: its picture and its neighbours' are stale. */
   invalidate(x: number, y: number, r = 2): void {
@@ -105,7 +115,7 @@ export class ChunkCache {
     const ctx = cv.getContext('2d') as CanvasRenderingContext2D;
     ctx.imageSmoothingEnabled = false;
     const env: DrawEnv = { ctx, atlas: this.atlas };
-    for (let y = y0; y < y0 + CHUNK; y++) for (let x = x0; x < x0 + CHUNK; x++) drawCell(env, this.map, x, y, (x - x0) * CELL, (CHUNK - 1 - (y - y0)) * CELL, CELL, this.hidden);
+    for (let y = y0; y < y0 + CHUNK; y++) for (let x = x0; x < x0 + CHUNK; x++) drawCell(env, this.map, x, y, (x - x0) * CELL, (CHUNK - 1 - (y - y0)) * CELL, CELL, this.hidden, this.alpha);
     this.drawn++;
     return cv;
   }

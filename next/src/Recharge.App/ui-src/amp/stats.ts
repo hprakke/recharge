@@ -6,7 +6,7 @@ import { contentLayerOf } from './core/layers.js';
 import { CELL, parseKey, type Cell } from './core/types.js';
 import { toMapJson } from './model.js';
 import { solidAt } from './content/blocks.js';
-import { COURSE, courses, gate } from './content/coursedata.js';
+import { COURSE, courses, extraSpawns, gate } from './content/coursedata.js';
 import { GROUP_KINDS, TRIGGERS, TRIGGER_KINDS } from './content/triggers.js';
 import { MOVERS, norm as normMover, tilesOf } from './content/mover.js';
 
@@ -69,7 +69,7 @@ export function formatBytes(n: number): string {
 
 export interface Issue {
   /** A stable id of the kind of problem (for tests and filtering). */
-  code: 'no-spawn' | 'no-finish' | 'course-no-end' | 'course-no-start' | 'trigger-empty' | 'trigger-unreachable' | 'mover-overlap';
+  code: 'no-spawn' | 'no-finish' | 'course-no-end' | 'course-no-start' | 'trigger-empty' | 'trigger-unreachable' | 'mover-overlap' | 'gate-overlap' | 'gate-buried' | 'end-unreachable';
   text: string;
   /** Where it is, to jump to (cell), when it has a place. */
   at?: Cell;
@@ -159,6 +159,99 @@ export function validateMap(map: AmpMap): Issue[] {
         } else owner.set(cell, k);
       }
     }
+  }
+  out.push(...gateIssues(map));
+  return out;
+}
+
+// ---- G3: gates ----
+
+/** Every gate of the map with a name ("Course 2 end gate"), in a stable order. */
+function namedGates(map: AmpMap): Array<{ name: string; cell: Cell; part: 'spawn' | 'start' | 'end' | 'reset' }> {
+  const out: Array<{ name: string; cell: Cell; part: 'spawn' | 'start' | 'end' | 'reset' }> = [];
+  const spawn = gate(map, 'spawn');
+  if (spawn) out.push({ name: 'Spawn', cell: spawn, part: 'spawn' });
+  for (const s of extraSpawns(map)) out.push({ name: 'Spawn ' + s.i, cell: s.cell, part: 'spawn' });
+  for (const c of courses(map)) {
+    if (c.start) out.push({ name: 'Course ' + c.n + ' start gate', cell: c.start, part: 'start' });
+    if (c.end) out.push({ name: 'Course ' + c.n + ' end gate', cell: c.end, part: 'end' });
+    for (const r of c.resets) out.push({ name: 'Course ' + c.n + ' timer reset', cell: r.cell, part: 'reset' });
+  }
+  return out;
+}
+
+/** The cells a flood may cover around the map: everything placed and every gate, plus a margin. */
+const REACH_MARGIN = 6;
+/** Bigger maps are not flood-checked (too costly for a check that re-runs after edits). */
+export const REACH_CELL_CAP = 250000;
+
+/**
+ * The open cells reachable from a cell by walking (4-neighbour) through cells that are not solid, inside the map's bounds
+ * plus a margin. A rough check: it ignores how high the player jumps, so it only finds gates that are walled off entirely.
+ * Null when the map is too big to check.
+ */
+export function reachableFrom(map: AmpMap, from: Cell): Set<string> | null {
+  let x0 = from.x, y0 = from.y, x1 = from.x, y1 = from.y;
+  for (const [id, data] of Object.entries(map.layers)) {
+    if (id === COURSE) continue;
+    for (const k of data.keys()) {
+      const c = parseKey(k);
+      if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
+      x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x); y0 = Math.min(y0, c.y); y1 = Math.max(y1, c.y);
+    }
+  }
+  for (const g of namedGates(map)) { x0 = Math.min(x0, g.cell.x); x1 = Math.max(x1, g.cell.x); y0 = Math.min(y0, g.cell.y); y1 = Math.max(y1, g.cell.y); }
+  x0 -= REACH_MARGIN; y0 -= REACH_MARGIN; x1 += REACH_MARGIN; y1 += REACH_MARGIN;
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > REACH_CELL_CAP) return null;
+  const seen = new Set<string>();
+  if (solidAt(map, from.x, from.y)) return seen;
+  const stack: Array<[number, number]> = [[from.x, from.y]];
+  seen.add(from.x + ',' + from.y);
+  while (stack.length) {
+    const [x, y] = stack.pop() as [number, number];
+    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as Array<[number, number]>) {
+      if (nx < x0 || nx > x1 || ny < y0 || ny > y1) continue;
+      const k = nx + ',' + ny;
+      if (seen.has(k) || solidAt(map, nx, ny)) continue;
+      seen.add(k);
+      stack.push([nx, ny]);
+    }
+  }
+  return seen;
+}
+
+/** A gate's open cell: its own, or the one above when it stands in the ground; null when both are solid (buried). */
+function openCellOf(map: AmpMap, c: Cell): Cell | null {
+  if (!solidAt(map, c.x, c.y)) return c;
+  if (!solidAt(map, c.x, c.y + 1)) return { x: c.x, y: c.y + 1 };
+  return null;
+}
+
+/** Gates on the same cell, gates buried in solid ground, and end gates walled off from where the player starts. */
+export function gateIssues(map: AmpMap): Issue[] {
+  const out: Issue[] = [];
+  const gates = namedGates(map);
+  const byCell = new Map<string, typeof gates>();
+  for (const g of gates) { const k = g.cell.x + ',' + g.cell.y; byCell.set(k, [...(byCell.get(k) ?? []), g]); }
+  for (const list of byCell.values()) {
+    if (list.length < 2) continue;
+    const at = list[0].cell;
+    out.push({ code: 'gate-overlap', text: list.map((g) => g.name).join(' and ') + ' are on the same cell (' + at.x + ', ' + at.y + ').', at });
+  }
+  for (const g of gates) {
+    if (g.part === 'reset') continue;
+    if (!openCellOf(map, g.cell)) out.push({ code: 'gate-buried', text: g.name + ' at cell ' + g.cell.x + ', ' + g.cell.y + ' is inside solid ground.', at: g.cell });
+  }
+  const start = gate(map, 'spawn') ?? gate(map, 'start');
+  const from = start && openCellOf(map, start);
+  if (!from) return out;
+  const reach = reachableFrom(map, from);
+  if (!reach) return out;
+  for (const c of courses(map)) {
+    if (!c.end) continue;
+    const end = openCellOf(map, c.end);
+    if (!end) continue;
+    if (!reach.has(end.x + ',' + end.y)) out.push({ code: 'end-unreachable', text: 'Course ' + c.n + ' end gate is walled off: no open path leads there from the ' + (gate(map, 'spawn') ? 'spawn' : 'start gate') + '.', at: c.end });
   }
   return out;
 }

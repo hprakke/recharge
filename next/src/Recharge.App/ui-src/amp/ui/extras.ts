@@ -19,6 +19,7 @@ import { CONTENT } from '../content/index.js';
 import { COURSE } from '../content/coursedata.js';
 import type { ChatLine } from '../collab/session.js';
 import type { Panel } from './panels.js';
+import { courseOutlineSection, gotoRow } from './round3.js';
 
 // ---- A2: minimap ----
 
@@ -102,7 +103,9 @@ export function statsPanel(editor: AmpEditor): Panel {
   const el = h('div', { className: 'amp-statspanel' }, h('div', { className: 'amp-group', text: 'Map stats' }));
   const grid = h('dl', { className: 'amp-stats' });
   const checks = h('div', { className: 'amp-checks' });
-  el.append(grid, h('div', { className: 'amp-group', text: 'Checks' }), checks);
+  // G8: the course outline sits between the counts and the checks
+  const outline = courseOutlineSection(editor);
+  el.append(grid, outline.el, h('div', { className: 'amp-group', text: 'Checks' }), checks);
   let timer = 0;
   const paint = (): void => {
     timer = 0;
@@ -113,11 +116,13 @@ export function statsPanel(editor: AmpEditor): Panel {
       ['Size', s.width ? s.width + ' x ' + s.height + ' cells' : '-'], ['File', '~' + formatBytes(s.bytes)],
     ];
     grid.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]));
+    outline.refresh();
     const issues = validateMap(editor.map);
     if (!issues.length) { checks.replaceChildren(h('div', { className: 'amp-check is-ok', text: 'No problems found.' })); return; }
     checks.replaceChildren(...issues.map((i: Issue) => {
       const row = h('button', { className: 'amp-check', attrs: { type: 'button', title: i.at ? 'Show it' : '' }, text: i.text });
-      if (i.at) { const at = i.at; row.addEventListener('click', () => editor.centerOnCell(at)); } else row.disabled = true;
+      // G3: a click jumps to the problem and flashes its cell
+      if (i.at) { const at = i.at; row.addEventListener('click', () => editor.jumpTo(at)); } else row.disabled = true;
       return row;
     }));
   };
@@ -139,6 +144,7 @@ export function viewPanel(editor: AmpEditor, prefs: ViewPrefs, save: (p: ViewPre
     editor.state.snap = prefs.snap;
     editor.ghostOn = prefs.ghost;
     editor.notesOn = prefs.notes;
+    editor.setSafeColors(prefs.safeColors);
     editor.redraw();
     save(prefs);
   };
@@ -156,6 +162,9 @@ export function viewPanel(editor: AmpEditor, prefs: ViewPrefs, save: (p: ViewPre
   ghostBox.addEventListener('change', () => { prefs.ghost = ghostBox.checked; apply(); });
   const notesBox = h('input', { attrs: { type: 'checkbox', 'aria-label': 'Note pins' } });
   notesBox.addEventListener('change', () => { prefs.notes = notesBox.checked; apply(); });
+  // G9: colour-blind safe overlay colours for gates, course lines and trigger zones
+  const safeBox = h('input', { attrs: { type: 'checkbox', 'aria-label': 'Colour-blind safe colours' } });
+  safeBox.addEventListener('change', () => { prefs.safeColors = safeBox.checked; apply(); });
   el.append(
     h('label', { className: 'amp-row', title: 'Shift+G' }, h('span', { text: 'Grid' }), gridBox),
     h('label', { className: 'amp-row' }, h('span', { text: 'Grid opacity' }), alpha),
@@ -163,6 +172,8 @@ export function viewPanel(editor: AmpEditor, prefs: ViewPrefs, save: (p: ViewPre
     h('label', { className: 'amp-row', title: 'Snap for trigger zone sizes and teleport ends (Shift+S cycles; hold Shift while dragging to flip it)' }, h('span', { text: 'Snap' }), snapSel),
     h('label', { className: 'amp-row', title: 'Show the brush faintly under the pointer before placing' }, h('span', { text: 'Brush ghost' }), ghostBox),
     h('label', { className: 'amp-row', title: 'Show your note pins on the map' }, h('span', { text: 'Note pins' }), notesBox),
+    h('label', { className: 'amp-row', title: 'Gates, course lines and trigger zones in colours told apart with any colour-vision deficiency (Okabe-Ito)' }, h('span', { text: 'Colour-blind safe colours' }), safeBox),
+    gotoRow(editor),
   );
   const kinds = h('div', { className: 'amp-row amp-kinds' });
   const kindButtons = VIEW_KINDS.map((k) => {
@@ -191,6 +202,7 @@ export function viewPanel(editor: AmpEditor, prefs: ViewPrefs, save: (p: ViewPre
       if (document.activeElement !== snapSel) snapSel.value = String(prefs.snap);
       ghostBox.checked = prefs.ghost;
       notesBox.checked = prefs.notes;
+      safeBox.checked = prefs.safeColors;
       readout.textContent = zoomText(editor.camera.zoom);
       paintKinds();
     },

@@ -11,6 +11,7 @@ import { playerBox, startState, step, stateTag, type Box, type SimState, type Wo
 import { Trail } from './trail.js';
 import { buildWorld } from './world.js';
 import { formatTime } from './besttimes.js';
+import { recordFrame } from './ghost.js';
 
 export class Playtest {
   /** Playtest mode is engaged: the trail and player are drawn and the key listeners are live, whether or not the sim is ticking. */
@@ -29,6 +30,8 @@ export class Playtest {
   newBest = false;
   /** B7: called once per finish with its time in frames. */
   onFinish: (frames: number) => void = () => {};
+  /** G7: this run's positions, one x, y pair per frame since the spawn (a death or reset starts a new run). */
+  run: number[] = [];
   /** B8: called at each death with where it happened (level units). */
   onDeath: (x: number, y: number) => void = () => {};
   private map: AmpMap;
@@ -137,6 +140,7 @@ export class Playtest {
     this.state = startState(this.spawn.x, this.spawn.y, this.physics);
     this.finished = null;
     this.newBest = false;
+    this.run = [];
     if (clearTrail) { this.trail.clear(); this.deaths = 0; }
   }
 
@@ -176,6 +180,7 @@ export class Playtest {
     if (this.state.won) return;
     this.state = step(this.state, input, this.world, this.physics);
     this.trail.add(this.state.x, this.state.y, stateTag(this.state));
+    recordFrame(this.run, this.state.x, this.state.y);
     if (this.state.dead) { this.trail.die(this.state.x, this.state.y); this.onDeath(this.state.x, this.state.y); this.deaths++; this.reset(false); }
     else if (this.state.won && this.finished === null) { this.finished = this.state.f; this.onFinish(this.finished); }
   }

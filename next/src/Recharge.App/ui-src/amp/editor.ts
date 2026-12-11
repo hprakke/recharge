@@ -30,6 +30,11 @@ import { transformSelection, type TransformOp } from './core/transform.js';
 import type { Note } from './core/notes.js';
 import { addDeaths, binDeaths, heatColor, HEAT_BIN } from './sim/heatmap.js';
 import { DEFAULT_SNAP } from './core/snap.js';
+import { withOpacity, type LayerOpacity } from './core/layerview.js';
+import { setSafeColors } from './core/palette.js';
+import { betterGhost, ghostAt, type Ghost } from './sim/ghost.js';
+import { timedCourse } from './sim/besttimes.js';
+import { playerBox } from './sim/step.js';
 
 export class AmpEditor {
   map: AmpMap;
@@ -63,6 +68,14 @@ export class AmpEditor {
   heatOn = false;
   /** B7: a playtest run finished (frames); the page records the best time. */
   onFinish: (frames: number) => void = () => {};
+  /** G1: editor layers drawn faded (a view aid, never saved in the map file). */
+  layerOpacity: LayerOpacity = {};
+  /** G7: the ghost of the best playtest run, and whether it is drawn. `onReplay` fires when a quicker run replaces it. */
+  replay: Ghost | null = null;
+  replayOn = true;
+  onReplay: (g: Ghost) => void = () => {};
+  /** G3 / G6: a cell flashed after a jump to it (until `flash.until`, ms). */
+  private flash: { cell: Cell; until: number } | null = null;
   /** A12: content layers (plain ids) not drawn. */
   private hiddenContent: ReadonlySet<string> = new Set();
 
@@ -130,7 +143,13 @@ export class AmpEditor {
   private makePlaytest(): Playtest {
     const p = new Playtest(this.map, this.camera, () => this.redraw(), () => { this.canvas.style.cursor = this.tool.cursor; this.onState(); }, () => this.onState());
     p.onDeath = (x, y) => { this.deathLog = addDeaths(this.deathLog, [{ x, y }]); };
-    p.onFinish = (frames) => this.onFinish(frames);
+    p.onFinish = (frames) => {
+      // G7: a quicker finish of the timed course becomes the ghost
+      const course = timedCourse(this.map);
+      const next = course ? betterGhost(this.replay, course, frames, p.run) : this.replay;
+      if (next && next !== this.replay) { this.replay = next; this.onReplay(next); }
+      this.onFinish(frames);
+    };
     return p;
   }
 
@@ -146,6 +165,7 @@ export class AmpEditor {
     this.playtest.stop();
     this.deathLog = [];
     this.playtest = this.makePlaytest();
+    this.cache.setOpacity(this.layerOpacity);
     this.loadBaseBackdrop();
     this.redraw();
     this.onState();
@@ -208,7 +228,7 @@ export class AmpEditor {
     this.state.brush = brush;
     this.state.draft = value !== undefined ? JSON.parse(JSON.stringify(value)) : picked.content.place(picked.brush, { text: 'Sign' });
     // (the arrow tool picks the arrow brush itself)
-    if (!(content === 'arrows' && this.tool.id === 'arrow') && ['erase', 'pick', 'select', 'measure', 'note', 'start', 'end', 'reset', 'spawn', 'xspawn', 'arrow'].includes(this.tool.id)) this.setTool('paint');
+    if (!(content === 'arrows' && this.tool.id === 'arrow') && ['erase', 'pick', 'select', 'measure', 'note', 'stamp', 'start', 'end', 'reset', 'spawn', 'xspawn', 'arrow'].includes(this.tool.id)) this.setTool('paint');
     this.redraw();
     this.onState();
   }
@@ -355,6 +375,25 @@ export class AmpEditor {
   centerOn(x: number, y: number): void { this.camera.x = x; this.camera.y = y; this.redraw(); this.onState(); }
   /** Centre on a cell. */
   centerOnCell(c: Cell): void { this.centerOn(c.x * CELL + CELL / 2, c.y * CELL + CELL / 2); }
+  /** G3 / G6: centre on a cell and flash it so the eye finds it. */
+  jumpTo(c: Cell): void {
+    this.flash = { cell: { x: c.x, y: c.y }, until: performance.now() + 1500 };
+    this.centerOnCell(c);
+    const tick = (): void => { this.redraw(); if (this.flash && performance.now() < this.flash.until) window.setTimeout(tick, 120); else { this.flash = null; this.redraw(); } };
+    window.setTimeout(tick, 120);
+  }
+  /** G8: frame a box of cells. */
+  frameCells(x0: number, y0: number, x1: number, y1: number): void {
+    this.camera.width = this.canvas.clientWidth || this.camera.width;
+    this.camera.height = this.canvas.clientHeight || this.camera.height;
+    this.camera.fitCells(x0, y0, x1, y1);
+    this.redraw();
+    this.onState();
+  }
+  /** G1: how strongly a layer is drawn (0.1..1; view only). */
+  setLayerOpacity(id: string, v: number): void { this.layerOpacity = withOpacity(this.layerOpacity, id, v); this.cache.setOpacity(this.layerOpacity); this.redraw(); this.onState(); }
+  /** G9: the colour-blind safe overlay colours on or off. */
+  setSafeColors(on: boolean): void { if (setSafeColors(on)) { this.cache.clear(); this.redraw(); } }
   /** A10: an exact zoom, keeping the middle of the view where it is. */
   setZoom(zoom: number): void { this.camera.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom)); this.redraw(); this.onState(); }
 
@@ -559,18 +598,57 @@ export class AmpEditor {
       drawLive(env, this.baseMap, at, 32 * cam.zoom, 'over', cam.visible());
       ctx.restore();
     }
-    drawLive(env, this.map, at, 32 * cam.zoom, 'under', cam.visible(), skip);
+    drawLive(env, this.map, at, 32 * cam.zoom, 'under', cam.visible(), skip, this.layerOpacity);
     this.cache.draw(ctx, cam);
-    drawLive(env, this.map, at, 32 * cam.zoom, 'over', cam.visible(), skip);
+    drawLive(env, this.map, at, 32 * cam.zoom, 'over', cam.visible(), skip, this.layerOpacity);
     drawCourse(ctx, cam, this.map);
     if (!overlay) return;
     // the player, trail and HUD sit over the map during playtest; the tool overlay still shows so you can keep building
     if (this.heatOn) this.drawHeat(ctx);
+    if (this.replayOn) this.drawReplay(ctx);
     if (this.playtest.active) this.playtest.draw(ctx, cam, this.atlas);
     this.drawGhost(ctx);
     this.tool.overlay?.(this.api, ctx, this.hover);
     if (this.notesOn) this.drawNotes(ctx);
     if (!this.tool.overlay && this.hover) highlightCells(ctx, cam, [this.hover]);
+    if (this.flash) {
+      const on = Math.floor((this.flash.until - performance.now()) / 250) % 2 === 0;
+      highlightCells(ctx, cam, [this.flash.cell], on ? 'rgba(255,210,74,0.45)' : 'rgba(255,210,74,0.15)', 'rgba(255,210,74,0.95)');
+    }
+  }
+
+  /** G7: the best run's path, faint; while playing, its player too, at the same frame as the run in progress. */
+  private drawReplay(ctx: CanvasRenderingContext2D): void {
+    const g = this.replay;
+    if (!g || g.course !== timedCourse(this.map)) return;
+    const cam = this.camera;
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.strokeStyle = '#c9b8ff';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([2, 4]);
+    ctx.beginPath();
+    for (let i = 0; i < g.pts.length; i += 2) {
+      const [x, y] = cam.toScreen(g.pts[i], g.pts[i + 1] + 22);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (this.playtest.active) {
+      const p = ghostAt(g, this.playtest.state.f);
+      if (p) {
+        const b = playerBox({ ...this.playtest.state, x: p.x, y: p.y }, this.playtest.physics);
+        const [x0, y0] = cam.toScreen(b.x, b.y + b.h), [x1, y1] = cam.toScreen(b.x + b.w, b.y);
+        ctx.globalAlpha = 0.45;
+        ctx.fillStyle = '#c9b8ff';
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.globalAlpha = 0.8;
+        ctx.strokeStyle = '#3a2f66';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      }
+    }
+    ctx.restore();
   }
 
   /** B5: the brush's draft, faint, where a click would place it. */

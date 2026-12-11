@@ -18,6 +18,7 @@ import { binDeaths } from '../sim/heatmap.js';
 import { agoText } from '../core/autosave.js';
 import type { Version } from '../core/versions.js';
 import type { Panel } from './panels.js';
+import { ghostSection, mirrorButton, stampsSection, tileReplaceSection } from './round3.js';
 
 // ---- B3 / B10: selection ----
 
@@ -45,6 +46,10 @@ export function selectionPanel(editor: AmpEditor, say: (text: string, error?: bo
   });
   similar.addEventListener('click', () => say(selectSimilar(editor)));
   el.append(h('div', { className: 'amp-row' }, kind, all), h('div', { className: 'amp-row' }, similar));
+  // G4 / G10: stamps and the tile-set swap live with the selection tools
+  const stamps = stampsSection(editor, say);
+  const swap = tileReplaceSection(editor, say);
+  el.append(stamps.el, swap.el);
   let sig = '';
   return {
     el,
@@ -59,6 +64,8 @@ export function selectionPanel(editor: AmpEditor, say: (text: string, error?: bo
       }
       all.disabled = !kinds.length;
       similar.disabled = !kindOfSelection(editor.map, editor.state.selection);
+      stamps.refresh();
+      swap.refresh();
     },
   };
 }
@@ -142,6 +149,8 @@ export function mapInfoPanel(editor: AmpEditor, atlas: Atlas, author: () => stri
   const chips = h('div', { className: 'amp-cardprev-tags' });
   card.append(thumb, h('div', { className: 'amp-cardprev-body' }, title, by, blurb, chips));
   el.append(desc, count, h('div', { className: 'amp-row' }, tagInput), tags, h('div', { className: 'amp-hint-line', text: 'Library card preview' }), card);
+  // G5
+  el.append(h('div', { className: 'amp-row' }, mirrorButton(editor)));
 
   const setDesc = (text: string): void => {
     editor.map.description = text;
@@ -215,6 +224,9 @@ export function playtestPanel(editor: AmpEditor, host: PlaytestPanelHost, toggle
     h('label', { className: 'amp-row', title: 'Where the playtest player died, across runs' }, h('span', { text: 'Death heatmap' }), heatBox),
     h('div', { className: 'amp-row' }, deaths, clearHeat),
   );
+  // G7
+  const ghost = ghostSection(editor);
+  el.appendChild(ghost.el);
   return {
     el,
     refresh() {
@@ -225,6 +237,7 @@ export function playtestPanel(editor: AmpEditor, host: PlaytestPanelHost, toggle
       const heat = binDeaths(editor.deathLog);
       deaths.textContent = heat.total ? heat.total + (heat.total === 1 ? ' death' : ' deaths') + ', worst spot ' + heat.max : 'No deaths yet';
       clearHeat.disabled = !heat.total;
+      ghost.refresh();
     },
   };
 }
