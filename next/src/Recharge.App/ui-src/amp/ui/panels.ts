@@ -398,7 +398,7 @@ export function statusBar(editor: AmpEditor): Panel {
   return {
     el,
     refresh() {
-      hint.textContent = editor.tool.hint + '  ·  Space/right-drag: pan  ·  wheel: zoom  ·  Ctrl+Z / Ctrl+Y: undo / redo';
+      hint.textContent = editor.tool.hint + '  ·  Space/right-drag: pan  ·  wheel: zoom  ·  Ctrl+Z / Ctrl+Y: undo / redo  ·  ?: all keys';
       const c = editor.hover;
       pos.textContent = c ? 'cell ' + c.x + ', ' + c.y : '';
       const n = editor.counts();
