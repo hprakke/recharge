@@ -4,6 +4,8 @@ import { call, describeError } from '../bridge.js';
 import { button } from '../components/button.js';
 import { emptyState, errorState } from '../components/emptyState.js';
 import { toast } from '../components/toast.js';
+import { modal } from '../components/modal.js';
+import { Notes, NOTE_MAX, deviceStore } from '../social/chatExtras.js';
 import { currentUser } from '../account/session.js';
 import { HubError, hubJson } from './api.js';
 import { normalizeProfile, safeHref, type Profile } from './format.js';
@@ -59,6 +61,7 @@ export function profileView(username: string, onChanged: () => void): View {
       actions = friendActions(profile.author.username);
       // Admins can promote/demote moderators (admins are always moderators; the button is hidden on admin targets).
       if (me.admin && !profile.admin) actions.appendChild(moderatorToggle(profile.author.username, profile.moderator, load));
+      actions = h('div', { className: 'profile-actions-col' }, actions, noteBox(profile.author.username));
     }
     const page = renderProfile({
       hub: profile, ext, restricted: !!(social && social.restricted),
@@ -69,6 +72,24 @@ export function profileView(username: string, onChanged: () => void): View {
   }
 
   return { element: root, ready: load(), dispose(): void { disposed = true; } };
+}
+
+let notes: Notes | null = null;
+
+/** E7: a private note about this person, saved on this device as you type (only you ever see it). */
+function noteBox(username: string): HTMLElement {
+  notes ??= new Notes(deviceStore());
+  const store = notes;
+  const area = h('textarea', { className: 'input textarea profile-note-input', attrs: { rows: '2', maxlength: String(NOTE_MAX), placeholder: 'Add a private note', 'aria-label': 'Private note about ' + username } });
+  area.value = store.get(username);
+  const saved = h('span', { className: 'profile-note-saved dim', attrs: { 'aria-live': 'polite' } });
+  let timer = 0;
+  const save = (): void => { window.clearTimeout(timer); store.set(username, area.value); saved.textContent = area.value.trim() ? 'Saved' : ''; };
+  area.addEventListener('input', () => { saved.textContent = ''; window.clearTimeout(timer); timer = window.setTimeout(save, 400); });
+  area.addEventListener('blur', save);
+  return h('div', { className: 'profile-note' },
+    h('div', { className: 'profile-note-head' }, h('span', { text: 'Note' }), h('span', { className: 'dim', text: 'only you can see this' }), saved),
+    area);
 }
 
 /** Admin-only: grant or revoke the moderator role, then reload the profile so the badge and button update. */
@@ -98,8 +119,13 @@ function friendActions(username: string): HTMLElement {
       return;
     }
     if (lists.blocked?.some((b) => same(b.username))) {
-      box.appendChild(button('Blocked', { kind: 'secondary', disabled: true, title: 'Unblock them from Community, Friends' }));
-    } else if (lists.friends?.some((f) => same(f.username))) {
+      // E8: blocks can be undone right here
+      box.appendChild(button('Unblock', { kind: 'secondary', title: 'Let ' + username + ' message you and send friend requests again', onClick: () => {
+        socialJson('DELETE', '/api/blocks/' + userPath(username)).then(() => { toast('Unblocked ' + username, 'success'); return refresh(); }, (error) => toast(describeError(error), 'error'));
+      } }));
+      return;
+    }
+    if (lists.friends?.some((f) => same(f.username))) {
       box.appendChild(button('Friends', { kind: 'secondary', icon: 'check', disabled: true }));
       box.appendChild(button('Message', { kind: 'primary', onClick: () => go('#/community/messages/' + encodeURIComponent(username)) }));
     } else if (lists.incoming?.some((r) => same(r.username))) {
@@ -109,7 +135,18 @@ function friendActions(username: string): HTMLElement {
     } else {
       box.appendChild(button('Add friend', { kind: 'primary', icon: 'plus', onClick: add }));
     }
+    box.appendChild(button('Block', { kind: 'ghost', title: 'Refuse their messages and friend requests', onClick: confirmBlock }));
   };
+  // E8: block from the profile, for anyone (not only friends)
+  function confirmBlock(): void {
+    modal({
+      title: 'Block ' + username + '?',
+      body: 'Their messages and friend requests are refused, and you stop seeing each other in friends, presence and messages. You can unblock them later.',
+      actions: [{ label: 'Cancel', kind: 'secondary' }, { label: 'Block', kind: 'danger', onClick: () => {
+        socialJson('POST', '/api/blocks', { username }).then(() => { toast('Blocked ' + username, 'success'); return refresh(); }, (error) => toast(describeError(error), 'error'));
+      } }],
+    });
+  }
   const refresh = () => socialJson<FriendLists>('GET', '/api/friends').then(paint, () => paint(null));
   const act = (path: string, done: string) => {
     socialJson<{ status?: string }>('POST', path, { username }).then(() => { toast(done, 'success'); return refresh(); },

@@ -1,17 +1,18 @@
 /** Shapes, normalisers and small rules for Friends & Messages. DOM-free so the tests can import it. */
+import { normalizeEvents, normalizePoll, type Poll, type ServerEvent } from './chatExtras.js';
 
 export const LIM = { message: 2000, username: 40 };
 
 export type PresenceState = 'online' | 'game' | 'lobby' | 'editing' | 'offline';
 
-export interface Friend { username: string; since: number; state: PresenceState; detail: string; join: string }
+export interface Friend { username: string; since: number; state: PresenceState; detail: string; join: string; /** E9 */ status?: string; statusUntil?: number }
 export interface Pending { username: string; created: number }
 export interface FriendsData { friends: Friend[]; incoming: Pending[]; outgoing: Pending[]; blocked: Pending[] }
 export interface Card { type: 'map' | 'skin' | 'lobby'; id: string; name: string }
 export interface ReplyRef { id: number; from: string; text: string }
 export type Reactions = Record<string, string[]>;
-export interface Message { id: number; convId: string; from: string; to: string; text: string; card: Card | null; ts: number; cid: string; replyTo: ReplyRef | null; reactions?: Reactions; editedAt?: number; deletedAt?: number; media?: string[] }
-export interface Member { username: string; state: PresenceState; admin: boolean; roles: string[]; /** #27 */ moderator?: boolean; mutedUntil?: number }
+export interface Message { id: number; convId: string; from: string; to: string; text: string; card: Card | null; ts: number; cid: string; replyTo: ReplyRef | null; reactions?: Reactions; editedAt?: number; deletedAt?: number; media?: string[]; /** E5 */ poll?: Poll }
+export interface Member { username: string; state: PresenceState; admin: boolean; roles: string[]; /** #27 */ moderator?: boolean; mutedUntil?: number; /** E9 custom status */ status?: string }
 /** A cosmetic server role: a coloured name label; admin grants management. */
 export interface Role { id: string; name: string; color: string; admin: boolean; position: number; /** #27: can kick, ban, time out, delete messages */ moderator?: boolean }
 /** A named group of channels within a server. */
@@ -31,6 +32,7 @@ export interface Server {
   /** V4 */ memberCount?: number;
   /** S5: the word filter (only sent to moderators). */ filter?: { words: string[]; mode: 'block' | 'mask' } | null;
   /** V8: warnings I was given here, newest first. */ warnings?: Warning[];
+  /** E6: upcoming events, soonest first. */ events?: ServerEvent[];
 }
 
 const STATES: PresenceState[] = ['online', 'game', 'lobby', 'editing', 'offline'];
@@ -58,7 +60,7 @@ export function stateOf(value: unknown): PresenceState {
 
 export function normalizeFriend(raw: unknown): Friend {
   const o = obj(raw);
-  return { username: text(o.username), since: num(o.since), state: stateOf(o.state), detail: text(o.detail), join: text(o.join) };
+  return { username: text(o.username), since: num(o.since), state: stateOf(o.state), detail: text(o.detail), join: text(o.join), status: cleanText(text(o.status)), statusUntil: num(o.statusUntil) };
 }
 
 function pending(raw: unknown): Pending {
@@ -112,12 +114,14 @@ export function normalizeMessage(raw: unknown): Message {
   if (editedAt > 0) m.editedAt = editedAt;
   const deletedAt = num(o.deletedAt);
   if (deletedAt > 0) m.deletedAt = deletedAt;
+  const poll = normalizePoll(o.poll);
+  if (poll) m.poll = poll;
   return m;
 }
 
 export function normalizeMember(raw: unknown): Member {
   const o = obj(raw);
-  return { username: text(o.username), state: stateOf(o.state), admin: o.admin === true, roles: list(o.roles).map(text).filter(Boolean), moderator: o.moderator === true || o.admin === true, mutedUntil: num(o.mutedUntil) };
+  return { username: text(o.username), state: stateOf(o.state), admin: o.admin === true, roles: list(o.roles).map(text).filter(Boolean), moderator: o.moderator === true || o.admin === true, mutedUntil: num(o.mutedUntil), status: cleanText(text(o.status)) };
 }
 
 export function normalizeRole(raw: unknown): Role | null {
@@ -187,6 +191,7 @@ export function normalizeServer(raw: unknown): Server | null {
   return {
     memberCount: num(o.memberCount) || members.length,
     filter: f ? { words: list(f.words).map(text).filter(Boolean), mode: f.mode === 'mask' ? 'mask' : 'block' } : null,
+    events: normalizeEvents(o.events),
     warnings: list(o.warnings).map((w) => ({ reason: text(obj(w).reason), ts: num(obj(w).ts) })).filter((w) => w.reason),
     id, name: text(o.name) || id, icon: text(o.icon), owner: text(o.owner), manage: o.manage === true, moderate: o.moderate === true || o.manage === true,
     members, channels,

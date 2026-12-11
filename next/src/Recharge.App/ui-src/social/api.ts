@@ -2,6 +2,7 @@
 import { call } from '../bridge.js';
 import { normalizeCategory, normalizeChannel, normalizeMessage, normalizeRole, normalizeServer, normalizeServers, type Category, type Channel, type Message, type Role, type Server } from './model.js';
 import type { Invite } from './chatTools.js';
+import { normalizeEvent, normalizePoll, type Poll, type ServerEvent } from './chatExtras.js';
 
 export class SocialError extends Error {
   status: number;
@@ -207,6 +208,37 @@ export function listPins(channelId: string): Promise<Message[]> {
 }
 export function setPinned(channelId: string, messageId: number, pin: boolean): Promise<void> {
   return (pin ? socialJson('POST', convPathOf(channelId) + '/pins', { messageId }) : socialJson('DELETE', convPathOf(channelId) + '/pins/' + messageId)).then(() => undefined);
+}
+
+/** E5: post a poll (groups and channels). */
+export function sendPoll(convKey: string, question: string, options: string[], cid: string): Promise<Message> {
+  return socialJson<unknown>('POST', convPathOf(convKey) + '/messages', { text: '', cid, poll: { question, options } }).then(normalizeMessage);
+}
+/** E5: vote for an option (0-based); -1 takes the vote back. */
+export function votePoll(convKey: string, messageId: number, option: number): Promise<Poll | null> {
+  return socialJson<{ poll?: unknown }>('POST', convPathOf(convKey) + '/messages/' + messageId + '/vote', { option }).then((r) => normalizePoll(r?.poll));
+}
+
+// ---- E6 server events ----
+export function createEvent(serverId: string, title: string, description: string, start: number): Promise<ServerEvent | null> {
+  return socialJson<unknown>('POST', serverPath(serverId) + '/events', { title, description, start }).then(normalizeEvent);
+}
+export function rsvpEvent(serverId: string, eventId: string, answer: 'going' | 'maybe' | 'none'): Promise<ServerEvent | null> {
+  return socialJson<unknown>('POST', serverPath(serverId) + '/events/' + encodeURIComponent(eventId) + '/rsvp', { answer }).then(normalizeEvent);
+}
+export function deleteEvent(serverId: string, eventId: string): Promise<void> {
+  return socialJson('DELETE', serverPath(serverId) + '/events/' + encodeURIComponent(eventId)).then(() => undefined);
+}
+
+// ---- E9 custom status ----
+export interface MyStatus { statusText: string; statusExpires: number }
+export function getMyStatus(): Promise<MyStatus> {
+  return socialJson<Partial<MyStatus>>('GET', '/api/settings').then((r) => ({ statusText: typeof r?.statusText === 'string' ? r.statusText : '', statusExpires: typeof r?.statusExpires === 'number' ? r.statusExpires : 0 }));
+}
+/** "" clears it; `expiresIn` is seconds from now (0 keeps it until changed). */
+export function setMyStatus(statusText: string, expiresIn: number): Promise<MyStatus> {
+  return socialJson<Partial<MyStatus>>('PUT', '/api/settings', { statusText, statusExpiresIn: expiresIn })
+    .then((r) => ({ statusText: typeof r?.statusText === 'string' ? r.statusText : '', statusExpires: typeof r?.statusExpires === 'number' ? r.statusExpires : 0 }));
 }
 
 /** Set a member's whole role list. */
