@@ -177,7 +177,7 @@ namespace Recharge.Server
             int unread = list.Count(m => m.Id > readUpTo && m.From != me);
             bool dm = c.Kind == "dm";
             string other = dm ? OtherOf(c, me) : "";
-            var members = c.Members.Select(k => (object)new { username = Display(k), state = MemberState(me, k), admin = c.Owner.Length > 0 && c.Owner == k }).ToList();
+            var members = c.Members.Select(k => (object)new { username = Display(k), state = MemberState(me, k), admin = c.Owner.Length > 0 && c.Owner == k, status = StatusFor(me, k).Text }).ToList();
             string name = dm ? Display(other) : c.Name;
             string color = dm ? "" : c.Color;
             string avatar = !dm && IsAvatarName(c.Avatar) && File.Exists(Path.Combine(_mediaDir, c.Avatar)) ? MediaUrl(c.Avatar) : "";
@@ -190,7 +190,10 @@ namespace Recharge.Server
             };
         }
 
-        private object Project(MessageRec m)
+        /// <summary>The wire shape of a message; <paramref name="viewer"/> (lower-case) only decides a poll's "mine".</summary>
+        private object Project(MessageRec m) => Project(m, "");
+
+        private object Project(MessageRec m, string viewer)
         {
             object? reply = null;
             if (m.ReplyTo > 0)
@@ -202,7 +205,7 @@ namespace Recharge.Server
                     reply = new { id = r.Id, from = Display(r.From), text = t };
                 }
             }
-            return new { id = m.Id, convId = m.ConvId, from = Display(m.From), to = m.To.Length > 0 ? Display(m.To) : "", text = m.Text, card = m.Card, ts = m.Ts, cid = m.Cid, replyTo = reply, reactions = m.Reactions, editedAt = m.EditedAt, deletedAt = m.DeletedAt, media = (m.Media ?? new List<string>()).Select(MediaUrl).ToArray() };
+            return new { id = m.Id, convId = m.ConvId, from = Display(m.From), to = m.To.Length > 0 ? Display(m.To) : "", text = m.Text, card = m.Card, ts = m.Ts, cid = m.Cid, replyTo = reply, reactions = m.Reactions, editedAt = m.EditedAt, deletedAt = m.DeletedAt, media = (m.Media ?? new List<string>()).Select(MediaUrl).ToArray(), poll = m.Poll is null ? null : PollView(m.Poll, viewer) };
         }
 
         // ---- reading ----
@@ -244,11 +247,11 @@ namespace Recharge.Server
                 page.Reverse();
                 long readUpTo = ReadUpTo(me, convId);
                 long seenUpTo = c.Kind == "dm" ? ReadUpTo(OtherOf(c, me), convId) : 0;
-                return new { messages = page.Select(Project).ToList(), hasMore = more, readUpTo, seenUpTo, conversation = ConversationView(c, me) };
+                return new { messages = page.Select(m => Project(m, me)).ToList(), hasMore = more, readUpTo, seenUpTo, conversation = ConversationView(c, me) };
             }
         }
 
-        public object Send(string meName, string convId, string? text, CardRec? card, string? clientId = null, long replyTo = 0, string[]? media = null)
+        public object Send(string meName, string convId, string? text, CardRec? card, string? clientId = null, long replyTo = 0, string[]? media = null, PollRec? poll = null)
         {
             lock (_gate)
             {
@@ -270,7 +273,13 @@ namespace Recharge.Server
                 }
                 List<string> files = MediaFor(media);
                 string body = CleanText(text);
-                if (body.Length == 0 && card is null && files.Count == 0) throw new SocialException(400, "A message can't be empty.");
+                PollRec? cleanPoll = null;
+                if (poll is not null)
+                {
+                    if (c.Kind == "dm") throw new SocialException(400, "Polls are for groups and server channels.");
+                    cleanPoll = CleanPoll(poll);
+                }
+                if (body.Length == 0 && card is null && files.Count == 0 && cleanPoll is null) throw new SocialException(400, "A message can't be empty.");
                 if (body.Length > _o.MaxMessageChars) throw new SocialException(400, "That message is too long (" + _o.MaxMessageChars + " characters at most).");
                 if (card is not null)
                 {
@@ -282,7 +291,7 @@ namespace Recharge.Server
                 body = ApplyChannelRules(me, convId, body);
                 _messageLimit.Hit(me, "You are sending messages too fast.");
                 long reply = replyTo > 0 && ListOf(convId).Any(x => x.Id == replyTo) ? replyTo : 0;
-                var m = new MessageRec { Id = ++_lastMessageId, From = me, To = to, Text = body, Card = card, Ts = Now(), Cid = cid, ConvId = convId, ReplyTo = reply, Media = files };
+                var m = new MessageRec { Id = ++_lastMessageId, From = me, To = to, Text = body, Card = card, Ts = Now(), Cid = cid, ConvId = convId, ReplyTo = reply, Media = files, Poll = cleanPoll };
                 if (c.Kind == "dm" && !_convs.Items.ContainsKey(convId)) { c.Created = m.Ts; _convs.Put(convId, c); }
                 if (cid.Length > 0) _byCid[me + "|" + cid] = m;
                 _messages.Put(m.Id.ToString(CultureInfo.InvariantCulture), m);
@@ -374,6 +383,7 @@ namespace Recharge.Server
             m.Text = "";
             m.Card = null;
             m.Media = new();
+            m.Poll = null;
             m.Reactions = new Dictionary<string, List<string>>();
             _messages.Put(m.Id.ToString(CultureInfo.InvariantCulture), m);
             if (DropPin(c.Id, m.Id) && _servers.TryGet(ChannelServerId(c.Id), out ServerRec? s)) PushServer(s);

@@ -325,6 +325,15 @@ namespace Recharge.Server
             return new CardRec { Type = Str(c, "type") ?? "", Id = Str(c, "id") ?? "", Name = Str(c, "name") ?? "" };
         }
 
+        /// <summary>E5: {poll: {question, options: [...]}} on a send, or null.</summary>
+        private static PollRec? PollOf(JsonElement body)
+        {
+            if (body.ValueKind != JsonValueKind.Object || !body.TryGetProperty("poll", out JsonElement p) || p.ValueKind != JsonValueKind.Object) return null;
+            List<string> options = StrList(p, "options");
+            if (options.Count > SocialService.MaxPollOptions * 2) throw new SocialException(400, "A poll has " + SocialService.MaxPollOptions + " options at most.");
+            return new PollRec { Question = Str(p, "question") ?? "", Options = options };
+        }
+
         /// <summary>Checks a username and returns the hub's spelling of it (asking the hub when this server hasn't seen it).</summary>
         private async Task<string> Resolve(string? name)
         {
@@ -462,7 +471,7 @@ namespace Recharge.Server
                     result = Service.GetSettings(me);
                     break;
                 case "settings" when seg.Length == 2 && (method == "PUT" || method == "POST"):
-                    result = Service.PutSettings(me, Flag(body, "allowStrangers"), Flag(body, "invisible"));
+                    result = Service.PutSettings(me, Flag(body, "allowStrangers"), Flag(body, "invisible"), Str(body, "statusText"), Num(body, "statusExpiresIn"));
                     break;
                 case "conversations":
                     result = await Conversations(method, seg, me, body, req).ConfigureAwait(false);
@@ -636,7 +645,7 @@ namespace Recharge.Server
                     int limit = int.TryParse(req.QueryString["limit"], NumberStyles.None, CultureInfo.InvariantCulture, out int l) ? l : 50;
                     return Service.Messages(me, id, before, limit);
                 }
-                if (seg[3] == "messages" && method == "POST") return Service.Send(me, id, Str(body, "text"), CardOf(body), Str(body, "cid"), Num(body, "replyTo"), StrList(body, "media").ToArray());
+                if (seg[3] == "messages" && method == "POST") return Service.Send(me, id, Str(body, "text"), CardOf(body), Str(body, "cid"), Num(body, "replyTo"), StrList(body, "media").ToArray(), PollOf(body));
                 if (seg[3] == "read" && method == "POST") return Service.MarkRead(me, id, Num(body, "upTo"));
                 if (seg[3] == "typing" && method == "POST") return Service.Typing(me, id);
                 if (seg[3] == "search" && method == "GET")
@@ -658,6 +667,9 @@ namespace Recharge.Server
             if (seg.Length == 6 && seg[3] == "messages" && seg[5] == "react" && method == "POST" &&
                 long.TryParse(seg[4], NumberStyles.None, CultureInfo.InvariantCulture, out long mid))
                 return Service.React(me, await ConvId(me, seg[2]).ConfigureAwait(false), mid, Str(body, "emoji"));
+            if (seg.Length == 6 && seg[3] == "messages" && seg[5] == "vote" && method == "POST" &&
+                long.TryParse(seg[4], NumberStyles.None, CultureInfo.InvariantCulture, out long midVote))
+                return Service.Vote(me, await ConvId(me, seg[2]).ConfigureAwait(false), midVote, Int(body, "option") ?? -1);
             if (seg.Length == 5 && seg[3] == "messages" && method == "DELETE" &&
                 long.TryParse(seg[4], NumberStyles.None, CultureInfo.InvariantCulture, out long midDelete))
                 return Service.Delete(me, await ConvId(me, seg[2]).ConfigureAwait(false), midDelete);
@@ -720,6 +732,15 @@ namespace Recharge.Server
                 return Service.Invites(me, seg[2]);
             if (seg.Length == 5 && seg[3] == "invites" && method == "DELETE")
                 return Service.RevokeInvite(me, seg[2], seg[4]);
+            // E6 events: GET the upcoming ones; POST {title, description, start (unix ms)}; POST .../rsvp {answer}; DELETE one
+            if (seg.Length == 4 && seg[3] == "events" && method == "GET")
+                return Service.Events(me, seg[2]);
+            if (seg.Length == 4 && seg[3] == "events" && method == "POST")
+                return Service.CreateEvent(me, seg[2], Str(body, "title"), Str(body, "description"), Num(body, "start"));
+            if (seg.Length == 6 && seg[3] == "events" && seg[5] == "rsvp" && method == "POST")
+                return Service.Rsvp(me, seg[2], seg[4], Str(body, "answer"));
+            if (seg.Length == 5 && seg[3] == "events" && method == "DELETE")
+                return Service.DeleteEvent(me, seg[2], seg[4]);
             if (seg.Length == 4 && seg[3] == "members" && method == "POST")
                 return Service.AddServerMember(me, seg[2], await Resolve(Str(body, "username")).ConfigureAwait(false));
             if (seg.Length == 6 && seg[3] == "members" && seg[5] == "roles" && method == "PUT")
@@ -1141,7 +1162,7 @@ namespace Recharge.Server
                     {
                         string? target = Str(msg, "conv") ?? Str(msg, "convId") ?? Str(msg, "to");
                         string convId = await ConvId(user.Username, target ?? "").ConfigureAwait(false);
-                        object sent = Service.Send(user.Username, convId, Str(msg, "text"), CardOf(msg), Str(msg, "cid"), Num(msg, "replyTo"), StrList(msg, "media").ToArray());
+                        object sent = Service.Send(user.Username, convId, Str(msg, "text"), CardOf(msg), Str(msg, "cid"), Num(msg, "replyTo"), StrList(msg, "media").ToArray(), PollOf(msg));
                         Send(conn, new { type = "sent", @ref = reference, message = sent });
                         break;
                     }

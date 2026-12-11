@@ -56,6 +56,31 @@ namespace Recharge.Server
         public long DeletedAt { get; set; }
         /// <summary>Stored media filenames (32 hex + extension) on this message.</summary>
         public List<string> Media { get; set; } = new();
+        /// <summary>E5: a poll carried by this message (groups and channels only), or null. Old rows read as none.</summary>
+        public PollRec? Poll { get; set; }
+    }
+
+    /// <summary>E5: a poll on a message. One vote per member, which they can change or take back.</summary>
+    public sealed class PollRec
+    {
+        public string Question { get; set; } = "";
+        public List<string> Options { get; set; } = new();
+        /// <summary>Lower-case username to the index of the option they picked.</summary>
+        public Dictionary<string, int> Votes { get; set; } = new();
+    }
+
+    /// <summary>E6: a scheduled event in a server; keyed by id. Rsvp maps a lower-case username to "going" or "maybe".</summary>
+    public sealed class EventRec
+    {
+        public string Id { get; set; } = "";
+        public string ServerId { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string Description { get; set; } = "";
+        /// <summary>When it starts, unix ms.</summary>
+        public long Start { get; set; }
+        public string By { get; set; } = "";
+        public long Created { get; set; }
+        public Dictionary<string, string> Rsvp { get; set; } = new();
     }
 
     public sealed class ConversationRec
@@ -202,6 +227,10 @@ namespace Recharge.Server
     {
         public bool AllowStrangers { get; set; }
         public bool Invisible { get; set; }
+        /// <summary>E9: a custom status line shown to friends and fellow members; "" for none. Old rows read as none.</summary>
+        public string StatusText { get; set; } = "";
+        /// <summary>E9: when the status stops showing (unix ms), or 0 to keep it until changed.</summary>
+        public long StatusExpires { get; set; }
     }
 
     public sealed class ShareRec

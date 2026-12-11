@@ -41,6 +41,7 @@ namespace Recharge.Server
         private readonly JsonlStore<ModStateRec> _modStates;
         private readonly JsonlStore<ModLogRec> _modLog;
         private readonly JsonlStore<InviteRec> _invites;
+        private readonly JsonlStore<EventRec> _events;
         private readonly Dictionary<string, List<MessageRec>> _byConv = new Dictionary<string, List<MessageRec>>(StringComparer.Ordinal);
         private readonly Dictionary<string, Dictionary<int, Live>> _live = new Dictionary<string, Dictionary<int, Live>>(StringComparer.Ordinal);
         private readonly RateLimiter _messageLimit;
@@ -97,6 +98,7 @@ namespace Recharge.Server
             _modStates = new JsonlStore<ModStateRec>(System.IO.Path.Combine(dir, "modstates.jsonl"));
             _modLog = new JsonlStore<ModLogRec>(System.IO.Path.Combine(dir, "modlog.jsonl"));
             _invites = new JsonlStore<InviteRec>(System.IO.Path.Combine(dir, "invites.jsonl"));
+            _events = new JsonlStore<EventRec>(System.IO.Path.Combine(dir, "events.jsonl"));
             Migrate();
             foreach (MessageRec m in _messages.Items.Values.OrderBy(m => m.Id))
             {
@@ -110,7 +112,7 @@ namespace Recharge.Server
         {
             _users.Dispose(); _friends.Dispose(); _requests.Dispose(); _blocks.Dispose();
             _messages.Dispose(); _reads.Dispose(); _settings.Dispose(); _shares.Dispose(); _profiles.Dispose(); _convs.Dispose(); _emojis.Dispose(); _servers.Dispose(); _channels.Dispose();
-            _categories.Dispose(); _roles.Dispose(); _memberRoles.Dispose(); _serverEmojis.Dispose(); _arsenals.Dispose(); _modStates.Dispose(); _modLog.Dispose(); _invites.Dispose();
+            _categories.Dispose(); _roles.Dispose(); _memberRoles.Dispose(); _serverEmojis.Dispose(); _arsenals.Dispose(); _modStates.Dispose(); _modLog.Dispose(); _invites.Dispose(); _events.Dispose();
         }
 
         // ---- names ----
@@ -176,7 +178,8 @@ namespace Recharge.Server
                 {
                     if (IsBlocked(me, f)) continue;
                     PresenceView p = PresenceFor(me, f);
-                    friends.Add(new { username = Display(f), since = _friends.Items[Pair(me, f)].Since, state = p.State, detail = p.Detail, join = p.Join });
+                    StatusView st = StatusFor(me, f);
+                    friends.Add(new { username = Display(f), since = _friends.Items[Pair(me, f)].Since, state = p.State, detail = p.Detail, join = p.Join, status = st.Text, statusUntil = st.Until });
                 }
                 var incoming = _requests.Items.Values.Where(r => r.To == me && !IsBlocked(me, r.From))
                     .OrderBy(r => r.Created).Select(r => (object)new { username = Display(r.From), created = r.Created }).ToList();
@@ -305,25 +308,73 @@ namespace Recharge.Server
         {
             lock (_gate)
             {
-                SettingsRec s = SettingsOf(Norm(meName));
-                return new { allowStrangers = s.AllowStrangers, invisible = s.Invisible };
+                string me = Norm(meName);
+                SettingsRec s = SettingsOf(me);
+                StatusView st = StatusFor(me, me);
+                return new { allowStrangers = s.AllowStrangers, invisible = s.Invisible, statusText = st.Text, statusExpires = st.Until };
             }
         }
 
-        public object PutSettings(string meName, bool? allowStrangers, bool? invisible)
+        /// <summary>
+        /// Changes only what is given. E9: <paramref name="statusText"/> "" clears the custom status; <paramref name="statusExpiresIn"/>
+        /// is seconds from now (0 or null keeps it until changed; 30 days at most).
+        /// </summary>
+        public object PutSettings(string meName, bool? allowStrangers, bool? invisible, string? statusText = null, long? statusExpiresIn = null)
         {
             lock (_gate)
             {
                 string me = Norm(meName);
                 SettingsRec s = SettingsOf(me);
-                var next = new SettingsRec { AllowStrangers = allowStrangers ?? s.AllowStrangers, Invisible = invisible ?? s.Invisible };
+                var next = new SettingsRec
+                {
+                    AllowStrangers = allowStrangers ?? s.AllowStrangers, Invisible = invisible ?? s.Invisible,
+                    StatusText = s.StatusText ?? "", StatusExpires = s.StatusExpires,
+                };
+                if (statusText is not null)
+                {
+                    string text = CleanText(statusText).Replace('\n', ' ').Replace('\t', ' ').Trim();
+                    if (text.Length > MaxStatusChars) throw new SocialException(400, "A status is " + MaxStatusChars + " characters at most.");
+                    long secs = statusExpiresIn ?? 0;
+                    if (secs < 0 || secs > MaxStatusSeconds) throw new SocialException(400, "A status can last 30 days at most.");
+                    next.StatusText = text;
+                    next.StatusExpires = text.Length > 0 && secs > 0 ? Now() + secs * 1000 : 0;
+                }
                 _settings.Put(me, next);
-                if (next.Invisible != s.Invisible)
+                bool statusChanged = next.StatusText != (s.StatusText ?? "") || next.StatusExpires != s.StatusExpires;
+                if (next.Invisible != s.Invisible || statusChanged)
                 {
                     foreach (string f in FriendsOf(me).Where(f => !IsBlocked(me, f)).ToList()) PushPresenceTo(me, f);
                 }
-                return new { allowStrangers = next.AllowStrangers, invisible = next.Invisible };
+                if (statusChanged)
+                {
+                    foreach (ServerRec srv in _servers.Items.Values.Where(x => x.Members.Contains(me)).ToList()) PushServer(srv);
+                }
+                StatusView st = StatusFor(me, me);
+                return new { allowStrangers = next.AllowStrangers, invisible = next.Invisible, statusText = st.Text, statusExpires = st.Until };
             }
+        }
+
+        // ---- E9 custom status ----
+
+        private const int MaxStatusChars = 80;
+        private const long MaxStatusSeconds = 30L * 24 * 3600;
+
+        private readonly struct StatusView
+        {
+            public StatusView(string text, long until) { Text = text; Until = until; }
+            public string Text { get; }
+            public long Until { get; }
+        }
+
+        /// <summary>What <paramref name="viewer"/> sees of <paramref name="user"/>'s custom status: nothing once it ran out, when blocked, or (to others) while invisible.</summary>
+        private StatusView StatusFor(string viewer, string user)
+        {
+            var none = new StatusView("", 0);
+            SettingsRec s = SettingsOf(user);
+            if (string.IsNullOrEmpty(s.StatusText)) return none;
+            if (s.StatusExpires > 0 && s.StatusExpires <= Now()) return none;
+            if (viewer != user && (s.Invisible || IsBlocked(viewer, user))) return none;
+            return new StatusView(s.StatusText, s.StatusExpires);
         }
 
         private SettingsRec SettingsOf(string key) => _settings.TryGet(key, out SettingsRec? s) ? s : new SettingsRec();
@@ -371,7 +422,8 @@ namespace Recharge.Server
         private void PushPresenceTo(string user, string viewer)
         {
             PresenceView p = PresenceFor(viewer, user);
-            Notify(viewer, new { type = "presence", username = Display(user), state = p.State, detail = p.Detail, join = p.Join });
+            StatusView st = StatusFor(viewer, user);
+            Notify(viewer, new { type = "presence", username = Display(user), state = p.State, detail = p.Detail, join = p.Join, status = st.Text, statusUntil = st.Until });
         }
 
         private void PushOffline(string user, string viewer) =>
@@ -395,7 +447,8 @@ namespace Recharge.Server
                 var friends = FriendsOf(me).Where(f => !IsBlocked(me, f)).Select(f =>
                 {
                     PresenceView p = PresenceFor(me, f);
-                    return (object)new { username = Display(f), state = p.State, detail = p.Detail, join = p.Join };
+                    StatusView st = StatusFor(me, f);
+                    return (object)new { username = Display(f), state = p.State, detail = p.Detail, join = p.Join, status = st.Text, statusUntil = st.Until };
                 }).ToList();
                 return new { type = "hello", username = Display(me), friends };
             }
