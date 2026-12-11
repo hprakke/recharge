@@ -41,7 +41,14 @@ internal sealed class BattleRoyaleMode
 	private readonly List<int> _eliminated = new List<int>();          // in order: first out first
 	private readonly Dictionary<int, float> _lastSeen = new Dictionary<int, float>();
 	private readonly Dictionary<int, string> _names = new Dictionary<int, string>();
-	private readonly List<(string text, float until)> _feed = new List<(string, float)>();
+	// The event feed (F2, Recharge.Net's EventFeed): who got whom, who fell to the zone.
+	private readonly Recharge.Net.EventFeed _feed = new Recharge.Net.EventFeed();
+	/// <summary>The host's zone speed for this round (F4); set before <see cref="Begin"/>.</summary>
+	public double ZoneSpeed = 1;
+	public bool IsAlive(int id) => _alive.Contains(id);
+	public IEnumerable<int> AliveIds => _alive;
+	/// <summary>Eliminations scored by a player this round, for the Tab list.</summary>
+	public int KillsOf(int id) => _events.Count(e => e.Kind == Recharge.Net.MatchEventKind.Score && e.Actor == id);
 
 	private GameObject _hud;
 	private TextMeshProUGUI _top, _feedText, _banner, _hpText, _warning;
@@ -119,7 +126,7 @@ internal sealed class BattleRoyaleMode
 
 	private float ZoneRadius()
 	{
-		return (float)Recharge.Net.BrZone.Radius(_elapsed) * _height;
+		return (float)Recharge.Net.BrZone.Radius(_elapsed, ZoneSpeed) * _height;
 	}
 
 	private bool OutsideZone(Vector3 local)
@@ -238,10 +245,9 @@ internal sealed class BattleRoyaleMode
 		_eliminated.Add(id);
 		_events.Add(killer >= 0 ? Recharge.Net.MatchEvent.Scored(_elapsed, killer, id) : Recharge.Net.MatchEvent.WentOut(_elapsed, id));
 		string who = NameOf(id);
-		string text = killer >= 0 ? NameOf(killer) + " <color=#ff6b6b>×</color> " + who
-			: killer == -1 ? who + " <color=#c77dff>fell to the zone</color>" : who + " left";
-		_feed.Insert(0, (text, Time.unscaledTime + 6f));
-		if (_feed.Count > 5) _feed.RemoveAt(_feed.Count - 1);
+		string text = killer >= 0 ? Recharge.Net.EventFeed.Kill(NameOf(killer), who)
+			: killer == -1 ? Recharge.Net.EventFeed.Zone(who) : Recharge.Net.EventFeed.Left(who);
+		_feed.Add(text, Time.unscaledTime);
 		CheckWinner();
 	}
 
@@ -424,12 +430,12 @@ internal sealed class BattleRoyaleMode
 	private void UpdateHud()
 	{
 		if (_hud == null) return;
-		string zone = Recharge.Net.BrZone.Status(_elapsed, Over);
+		string zone = Recharge.Net.BrZone.Status(_elapsed, Over, ZoneSpeed);
 		bool outside = LocalAlive && _local != null && !Over && OutsideZone(_local.transform.position);
 		_top.text = "<color=#ffd166>" + _alive.Count + " alive</color>   ·   " + zone + (outside ? "   ·   <color=#c77dff>OUTSIDE THE ZONE</color>" : "");
 		// The zone warning (I4): a countdown before the zone starts to close and before the final zone, and a
 		// time-to-live while outside. Urgent ones pulse red.
-		var notice = Over || !LocalAlive ? default : Recharge.Net.BrZone.Warning(_elapsed, outside, Mathf.Max(0f, _hp), ZoneDps);
+		var notice = Over || !LocalAlive ? default : Recharge.Net.BrZone.Warning(_elapsed, outside, Mathf.Max(0f, _hp), ZoneDps, ZoneSpeed);
 		_warning.gameObject.SetActive(!notice.None);
 		if (!notice.None)
 		{
@@ -438,7 +444,7 @@ internal sealed class BattleRoyaleMode
 			_warning.color = notice.Urgent ? Color.Lerp(new Color(1f, 0.35f, 0.35f), Color.white, pulse * 0.4f) : new Color(0.85f, 0.65f, 1f);
 			_warning.transform.localScale = Vector3.one * (notice.Urgent ? 1f + 0.06f * pulse : 1f);
 		}
-		_feedText.text = string.Join("\n", _feed.Where(f => f.until > Time.unscaledTime).Select(f => f.text));
+		_feedText.text = string.Join("\n", _feed.Visible(Time.unscaledTime));
 		float hp = Mathf.Max(0f, _hp);
 		var frt = (RectTransform)_hpFill.transform;
 		frt.localScale = new Vector3(Mathf.Clamp01(hp / MaxHp), 1f, 1f);

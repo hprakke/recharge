@@ -735,8 +735,7 @@ internal class HostPanelController : MonoBehaviour
 			if (playerGo != null)
 			{
 				_localMovement = playerGo.GetComponent<Movement>();
-				if (_mode == Mode.Coop && _localMovement != null) _coop.RefreshSceneReferences(_localMovement);
-				if (IsChaseMode && _localMovement != null) _hideSeek.RefreshLocalMovement(_localMovement);
+				if (_mode == Mode.Coop && _localMovement != null) _coop.RefreshSceneReferences(_localMovement);				if (IsChaseMode && _localMovement != null) _hideSeek.RefreshLocalMovement(_localMovement);
 				if (_mode == Mode.BattleRoyale && _localMovement != null) _br.RefreshLocalMovement(_localMovement);
 				if (_mode == Mode.KingOfTheHill && _localMovement != null) _koth.RefreshLocalMovement(_localMovement);
 				if (_mode == Mode.Race && _localMovement != null) _race.RefreshLocalMovement(_localMovement);
@@ -763,9 +762,10 @@ internal class HostPanelController : MonoBehaviour
 			}
 		}
 
-		if (!mgr.InLobby) { EndRoundLocally("left the lobby"); return; }
+		if (!mgr.InLobby) { EndRoundLocally("left the lobby"); if (_check != null) CloseReadyCheck(); return; }
 		TrackSpectators(mgr);
 		TickVote(mgr);
+		TickReadyCheck(mgr);
 
 		if (!_roundActive)
 		{
@@ -873,6 +873,8 @@ internal class HostPanelController : MonoBehaviour
 			_lastAppliedAbilities = _pendingAbilities;
 			_pendingModeStart = _mode == Mode.Coop;
 			_roundPlayers = (payload["players"] as JArray)?.Select(t => t.Value<int>()).ToList() ?? new List<int>();
+			_roundSettings = SettingsFromWire(payload["set"] as JObject);
+			CloseReadyCheck();
 			// Left out of a full round (D8): watch this one; the host's queue puts us in the next.
 			int me = MpNetworkManager.Instance?.LocalPlayerId ?? -1;
 			_spectating = UsesRoster(_mode) && _roundPlayers.Count > 0 && !_roundPlayers.Contains(me);
@@ -930,6 +932,10 @@ internal class HostPanelController : MonoBehaviour
 		else if (kind == "rk")
 		{
 			RankedService.OnRk(from, payload, _roundRanked ? mgrSend : null);
+		}
+		else if (kind == "rc_open" || kind == "rc_ans" || kind == "rc_end")
+		{
+			OnReadyCheckMessage(from, kind, payload);
 		}
 	}
 
@@ -994,6 +1000,7 @@ internal class HostPanelController : MonoBehaviour
 				if (!_hasRoundSpawn) MpOrigin.ToWorld(_localMovement.transform.position, out zx, out zy);
 				var others = _roundPlayers.Where(id => id != mgrInst.LocalPlayerId);
 				if (!others.Any()) others = mgrInst.LastSnapshotPlayers.Select(p => p.id).ToList();
+				_br.ZoneSpeed = _roundSettings.ZoneSpeed;
 				_br.Begin(mgrInst.LocalPlayerId, _localMovement, others, zx, zy);
 			}
 			catch (System.Exception e) { Debug.LogError("[HostPanel] BattleRoyale.Begin failed: " + e); }
@@ -1018,7 +1025,8 @@ internal class HostPanelController : MonoBehaviour
 				var mgrInst = MpNetworkManager.Instance;
 				double hx = _roundSpawnX, hy = _roundSpawnY;
 				if (!_hasRoundSpawn) MpOrigin.ToWorld(_localMovement.transform.position, out hx, out hy);
-				_koth.Begin(mgrInst.LocalPlayerId, mgrInst.IsHost, _localMovement, RoundOthers(mgrInst), hx, hy);
+				_koth.Begin(mgrInst.LocalPlayerId, mgrInst.IsHost, _localMovement, RoundOthers(mgrInst), hx, hy,
+					_roundSettings.KothTarget, _roundSettings.KothTimeLimit);
 			}
 			catch (System.Exception e) { Debug.LogError("[HostPanel] Koth.Begin failed: " + e); }
 		}
@@ -1028,7 +1036,7 @@ internal class HostPanelController : MonoBehaviour
 			try
 			{
 				var mgrInst = MpNetworkManager.Instance;
-				_race.Begin(mgrInst.LocalPlayerId, _localMovement, RoundOthers(mgrInst));
+				_race.Begin(mgrInst.LocalPlayerId, _localMovement, RoundOthers(mgrInst), _roundSettings.Laps);
 			}
 			catch (System.Exception e) { Debug.LogError("[HostPanel] Race.Begin failed: " + e); }
 		}
@@ -1222,6 +1230,8 @@ internal class HostPanelController : MonoBehaviour
 		if (_sharingMap) { _statusMessage = "Sharing map..."; return; }
 		// Co-op waits for everyone to ready up; normal mode starts on demand.
 		if (_mode == Mode.Coop && !AllReady(mgr)) { _statusMessage = "Waiting for everyone to be ready."; return; }
+		// Ready check first (F8, "/set check on"): the round starts once everyone answers ready.
+		if (_settings.ReadyCheck && !_readyCheckPassed && mgr.LastSnapshotPlayers.Count > 0) { OpenReadyCheck(mgr); return; }
 
 		TryConsumePendingMapLoad();
 
@@ -1270,6 +1280,7 @@ internal class HostPanelController : MonoBehaviour
 		_roundPlayerCount = everyone.Count;
 		if (IsChaseMode)
 			_roundSeekerId = everyone[Random.Range(0, everyone.Count)];
+		_roundSeekSeconds = (float)_settings.RoundTime; // the host's round time (F4)
 		_roundPlayers = everyone;
 		Debug.Log($"[HostPanel] sending start: roundId={_sentRoundId} mode={_mode} everyone=[{string.Join(",", everyone)}] localId={mgr.LocalPlayerId}");
 		var startMsg = new JObject
@@ -1285,6 +1296,7 @@ internal class HostPanelController : MonoBehaviour
 			["playerCount"] = _roundPlayerCount,
 			["ranked"] = _rankedNext && RankedModeOf(_mode) != null,
 			["players"] = new JArray(everyone),
+			["set"] = SettingsWire(_settings),
 		};
 		if (IsChaseMode)
 		{
@@ -1293,6 +1305,7 @@ internal class HostPanelController : MonoBehaviour
 			startMsg["seekSeconds"] = _roundSeekSeconds;
 		}
 		if (_hasRoundSpawn) { startMsg["spawnX"] = _roundSpawnX; startMsg["spawnY"] = _roundSpawnY; }
+		_readyCheckPassed = false;
 		SendAndApply(mgr, startMsg);
 	}
 
@@ -1324,6 +1337,7 @@ internal class HostPanelController : MonoBehaviour
 			["playerCount"] = _roundPlayerCount,
 			["ranked"] = _roundRanked,
 			["players"] = new JArray(_roundPlayers),
+			["set"] = SettingsWire(_roundSettings),
 		};
 		if (IsChaseMode)
 		{
@@ -1400,6 +1414,27 @@ internal class HostPanelController : MonoBehaviour
 				if (!mgr.IsHost) { mgr.ChatLines.Add("[DOTnet] Only the host can split teams."); return true; }
 				PostTeams(mgr);
 				return true;
+			case "/set":
+				if (!mgr.IsHost) { mgr.ChatLines.Add("[DOTnet] Only the host can change the round settings."); return true; }
+				if (parts.Length < 3) { mgr.ChatLines.Add("[Settings] /set time 3:00 · zone 1.5 · target 90 · laps 3 · check on"); return true; }
+				var done = _settings.TrySet(parts[1], parts[2], out var err);
+				mgr.ChatLines.Add(done != null ? "[Settings] " + done + (_roundActive ? " (from the next round)" : "") : "[Settings] " + MpNetworkManager.SanitizeForRichText(err));
+				return true;
+			case "/settings":
+				mgr.ChatLines.Add("[Settings] " + (mgr.IsHost ? _settings : _roundSettings).Describe() + (mgr.IsHost ? "   - change with /set" : ""));
+				return true;
+			case "/readycheck":
+			case "/rc":
+				if (!mgr.IsHost) { mgr.ChatLines.Add("[DOTnet] Only the host can run a ready check."); return true; }
+				if (_roundActive) { mgr.ChatLines.Add("[DOTnet] Ready check after the round."); return true; }
+				if (mgr.LastSnapshotPlayers.Count == 0) { mgr.ChatLines.Add("[Ready] Nobody else is here."); return true; }
+				OpenReadyCheck(mgr);
+				return true;
+			case "/timestamps":
+			case "/ts":
+				MpInGameChatHud.ToggleTimestamps();
+				mgr.ChatLines.Add("[DOTnet] Chat timestamps " + (MpInGameChatHud.ShowTimestamps ? "on" : "off"));
+				return true;
 		}
 		return false;
 	}
@@ -1475,6 +1510,231 @@ internal class HostPanelController : MonoBehaviour
 		var tally = _vote.Tally();
 		if (_voteMapIndices != null && w < _voteMapIndices.Count) _selectedMapIndex = _voteMapIndices[w];
 		SendAndApply(mgr, new JObject { ["k"] = "mv_result", ["map"] = _vote.Options[w], ["tally"] = string.Join(" / ", tally) });
+	}
+
+	// ---- round settings (F4) -------------------------------------------------------------------------------------
+	// The host's next-round settings, changed with /set in chat (the panel has no room), and the ones the current round
+	// started with (from the start message, so a joiner and a resend agree).
+	private readonly Recharge.Net.RoundSettings _settings = new Recharge.Net.RoundSettings();
+	private Recharge.Net.RoundSettings _roundSettings = new Recharge.Net.RoundSettings();
+
+	private static JObject SettingsWire(Recharge.Net.RoundSettings s) => new JObject
+	{
+		["time"] = s.RoundTime, ["zone"] = s.ZoneSpeed, ["target"] = s.KothTarget, ["laps"] = s.Laps,
+	};
+
+	private static Recharge.Net.RoundSettings SettingsFromWire(JObject o) => o == null ? new Recharge.Net.RoundSettings()
+		: Recharge.Net.RoundSettings.From(o["time"]?.Value<double>() ?? double.NaN, o["zone"]?.Value<double>() ?? double.NaN,
+			o["target"]?.Value<double>() ?? double.NaN, o["laps"]?.Value<int>() ?? 1);
+
+	// ---- ready check (F8) ----------------------------------------------------------------------------------------
+	// The host asks; everyone answers with Y (ready) or N (not ready) while the prompt shows. Every client keeps the
+	// same Recharge.Net ReadyCheck from the answers; the host decides the outcome (rc_end) and starts the round on a pass.
+	public const Key ReadyYesKey = Key.Y, ReadyNoKey = Key.N;
+	private Recharge.Net.ReadyCheck _check;
+	private int _checkSeq;
+	private bool _readyCheckPassed;
+	private GameObject _checkHud;
+	private TextMeshProUGUI _checkText;
+
+	private void OpenReadyCheck(MpNetworkManager mgr)
+	{
+		if (_check != null && _check.Result == Recharge.Net.ReadyCheck.State.Pending) { _statusMessage = "Ready check running..."; return; }
+		var players = new List<int> { mgr.LocalPlayerId };
+		players.AddRange(mgr.LastSnapshotPlayers.Select(p => p.id));
+		_checkSeq = Mathf.Max(_checkSeq, _check?.Id ?? 0) + 1;
+		SendAndApply(mgr, new JObject { ["k"] = "rc_open", ["id"] = _checkSeq, ["players"] = new JArray(players), ["seconds"] = Recharge.Net.ReadyCheck.DefaultSeconds });
+		SendAndApply(mgr, new JObject { ["k"] = "rc_ans", ["id"] = _checkSeq, ["ok"] = true }); // the host asked: it is ready
+		_statusMessage = "Ready check...";
+	}
+
+	private void OnReadyCheckMessage(int from, string kind, JObject payload)
+	{
+		var mgr = MpNetworkManager.Instance;
+		if (mgr == null) return;
+		int id = payload["id"]?.Value<int>() ?? -1;
+		double now = Time.realtimeSinceStartupAsDouble;
+		switch (kind)
+		{
+			case "rc_open":
+			{
+				var players = (payload["players"] as JArray)?.Select(t => t.Value<int>()).ToList();
+				if (players == null || players.Count == 0 || (_check != null && _check.Id == id)) return;
+				double seconds = Mathf.Clamp(payload["seconds"]?.Value<float>() ?? 15f, 5f, 60f);
+				_check = new Recharge.Net.ReadyCheck(id, players, now, seconds);
+				if (from != mgr.LocalPlayerId && players.Contains(mgr.LocalPlayerId))
+					mgr.ChatLines.Add("[Ready] Ready check: press " + ReadyYesKey + " if you're ready, " + ReadyNoKey + " if not.");
+				break;
+			}
+			case "rc_ans":
+				if (_check != null && _check.Id == id) _check.Answer(from, payload["ok"]?.Value<bool>() == true);
+				break;
+			case "rc_end":
+			{
+				if (_check == null || _check.Id != id) return;
+				var result = (string)payload["result"] ?? "";
+				string Name(int pid) => MpHudKit.NameOf(pid, mgr.LocalPlayerId);
+				var waiting = (payload["who"] as JArray)?.Select(t => Name(t.Value<int>())).ToList() ?? new List<string>();
+				mgr.ChatLines.Add(result == "passed" ? "[Ready] Everyone's ready!"
+					: result == "declined" ? "[Ready] Not ready: " + string.Join(", ", waiting)
+					: "[Ready] No answer from " + string.Join(", ", waiting));
+				CloseReadyCheck();
+				break;
+			}
+		}
+	}
+
+	private void TickReadyCheck(MpNetworkManager mgr)
+	{
+		if (_check == null) { DrawReadyCheck(mgr); return; }
+		double now = Time.realtimeSinceStartupAsDouble;
+		var kb = Keyboard.current;
+		bool mine = _check.Players.Contains(mgr.LocalPlayerId);
+		if (mine && _check.Result == Recharge.Net.ReadyCheck.State.Pending && _check.AnswerOf(mgr.LocalPlayerId) == null && kb != null && !TypingInChat())
+		{
+			if (kb[ReadyYesKey].wasPressedThisFrame) SendAndApply(mgr, new JObject { ["k"] = "rc_ans", ["id"] = _check.Id, ["ok"] = true });
+			else if (kb[ReadyNoKey].wasPressedThisFrame) SendAndApply(mgr, new JObject { ["k"] = "rc_ans", ["id"] = _check.Id, ["ok"] = false });
+		}
+		if (mgr.IsHost)
+		{
+			var present = new HashSet<int>(mgr.LastSnapshotPlayers.Select(p => p.id)) { mgr.LocalPlayerId };
+			foreach (var pid in _check.Players.ToList()) if (!present.Contains(pid)) _check.Leave(pid);
+			var state = _check.Tick(now);
+			if (state != Recharge.Net.ReadyCheck.State.Pending)
+			{
+				var who = state == Recharge.Net.ReadyCheck.State.Declined ? _check.Declined : _check.Waiting;
+				string result = state == Recharge.Net.ReadyCheck.State.Passed ? "passed" : state == Recharge.Net.ReadyCheck.State.Declined ? "declined" : "timeout";
+				SendAndApply(mgr, new JObject { ["k"] = "rc_end", ["id"] = _check?.Id ?? -1, ["result"] = result, ["who"] = new JArray(who.ToList()) });
+				if (state == Recharge.Net.ReadyCheck.State.Passed && !_roundActive)
+				{
+					_readyCheckPassed = true;
+					OnStartClicked();
+				}
+				else _statusMessage = state == Recharge.Net.ReadyCheck.State.Declined ? "Someone isn't ready." : "Ready check timed out.";
+			}
+		}
+		else if (now > _check.Deadline + 5) CloseReadyCheck(); // the host's verdict never came
+		DrawReadyCheck(mgr);
+	}
+
+	private void CloseReadyCheck()
+	{
+		_check = null;
+		if (_checkHud != null) Destroy(_checkHud);
+		_checkHud = null;
+		_checkText = null;
+	}
+
+	private void DrawReadyCheck(MpNetworkManager mgr)
+	{
+		if (_check == null) { if (_checkHud != null) CloseReadyCheck(); return; }
+		if (_checkHud == null)
+		{
+			_checkHud = MpHudKit.Canvas("ReadyCheckHud", 470);
+			MpHudKit.Box(_checkHud.transform, "Back", new Vector2(0.5f, 0.7f), Vector2.zero, new Vector2(640, 150), new Color(0.07f, 0.08f, 0.09f, 0.9f));
+			_checkText = MpHudKit.Text(_checkHud.transform, "Text", new Vector2(0.5f, 0.7f), Vector2.zero, new Vector2(620, 140), 26, TextAlignmentOptions.Center);
+		}
+		double now = Time.realtimeSinceStartupAsDouble;
+		var answer = _check.AnswerOf(mgr.LocalPlayerId);
+		string prompt = !_check.Players.Contains(mgr.LocalPlayerId) ? ""
+			: answer == true ? "<color=#5bf08f>You're ready</color>"
+			: answer == false ? "<color=#ff6b6b>You're not ready</color>"
+			: "Press <b>" + ReadyYesKey + "</b> ready   ·   <b>" + ReadyNoKey + "</b> not ready";
+		_checkText.text = "<color=#ffd166>READY CHECK</color>  <size=70%>" + Mathf.CeilToInt((float)_check.SecondsLeft(now)) + "s</size>\n"
+			+ prompt + "\n<size=70%><color=#ffffffaa>" + _check.ReadyCount + "/" + _check.Players.Count + " ready</color></size>";
+	}
+
+	private static bool TypingInChat()
+	{
+		var es = UnityEngine.EventSystems.EventSystem.current;
+		var sel = es != null ? es.currentSelectedGameObject : null;
+		return sel != null && sel.GetComponent<TMP_InputField>() != null;
+	}
+
+	// ---- what the Tab list (F3) and the spectator camera (F5) read ------------------------------------------------
+
+	public bool RoundActive => _roundActive;
+	public string ModeName => ModeLabel(_mode);
+
+	/// <summary>Whether the local player is playing a competitive round right now (and so may not spectate).</summary>
+	public bool LocalPlaying
+	{
+		get
+		{
+			var mgr = MpNetworkManager.Instance;
+			if (!_roundActive || _spectating || mgr == null) return false;
+			switch (_mode)
+			{
+				case Mode.BattleRoyale: return _br.Active && !_br.Over && _br.IsAlive(mgr.LocalPlayerId);
+				case Mode.KingOfTheHill: return _koth.Active && !_koth.Over;
+				case Mode.Race: return _race.Active && !_race.Over;
+				case Mode.HideAndSeek:
+				case Mode.Tag:
+				case Mode.Infection: return _hideSeek.Active && !_hideSeek.IsOver;
+				default: return false; // Normal and co-op: nothing to give away
+			}
+		}
+	}
+
+	/// <summary>The players still in play, for the spectator camera: everyone else present, less those knocked out.</summary>
+	public List<int> LivePlayers(MpNetworkManager mgr)
+	{
+		var ids = mgr.LastSnapshotPlayers.Select(p => p.id).ToList();
+		if (_roundActive && UsesRoster(_mode) && _roundPlayers.Count > 0) ids = ids.Where(_roundPlayers.Contains).ToList();
+		if (_roundActive && _mode == Mode.BattleRoyale && _br.Active) ids = ids.Where(_br.IsAlive).ToList();
+		return ids;
+	}
+
+	/// <summary>A player's row score for the Tab list in the current round.</summary>
+	public void ScoreFor(int id, Recharge.Net.PlayerListRow row)
+	{
+		if (!_roundActive) return;
+		if (_roundPlayers.Count > 0 && UsesRoster(_mode) && !_roundPlayers.Contains(id)) { row.Out = true; row.ScoreText = "spectating"; return; }
+		switch (_mode)
+		{
+			case Mode.BattleRoyale when _br.Active:
+			{
+				int kills = _br.KillsOf(id);
+				bool alive = _br.IsAlive(id);
+				row.Out = !alive;
+				row.Score = kills;
+				row.ScoreText = kills + " elim" + (kills == 1 ? "" : "s") + (alive ? "" : " · out");
+				break;
+			}
+			case Mode.KingOfTheHill when _koth.Active:
+			{
+				var s = _koth.ScoreOf(id) ?? 0;
+				row.Score = s;
+				row.ScoreText = s.ToString("0") + "/" + _koth.Target.ToString("0") + "s";
+				break;
+			}
+			case Mode.Race when _race.Active:
+			{
+				var total = _race.TotalOf(id);
+				int taken = _race.TakenBy(id);
+				row.Score = taken * 100000.0 - (total ?? 0);
+				row.ScoreText = total.HasValue ? Recharge.Net.RaceMath.Format(total.Value) : taken + "/" + _race.CheckpointCount + " cp";
+				break;
+			}
+			case Mode.Infection when _hideSeek.Active:
+			{
+				bool inf = _hideSeek.IsSeeker(id);
+				int caught = _hideSeek.CatchesOf(id);
+				row.Score = (inf ? 0 : 1000) + caught;
+				row.ScoreText = (inf ? "infected" : "survivor") + (caught > 0 ? " · " + caught + " caught" : "");
+				break;
+			}
+			case Mode.Tag when _hideSeek.Active:
+			{
+				float it = _hideSeek.ItSeconds(id);
+				row.Score = -it;
+				row.ScoreText = (_hideSeek.IsSeeker(id) ? "IT · " : "") + Mathf.FloorToInt(it) + "s as it";
+				break;
+			}
+			case Mode.HideAndSeek when _hideSeek.Active:
+				row.ScoreText = _hideSeek.IsSeeker(id) ? "seeker" : "hider";
+				break;
+		}
 	}
 
 	private static string ModeWire(Mode mode) => mode switch

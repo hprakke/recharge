@@ -38,6 +38,7 @@ public sealed class RechargeNetModule : IBuiltinModule, IRechargeMod
         var hostPanel = hostPanelGo.AddComponent<HostPanelController>();
         hostPanel.Init(host);
         MpExtras.Install(host); // F5/F9 practice, F7 speedrun timer, F8 FPS/ping, lobby pings and rank badges
+        MpSocial.Install();     // B emote wheel, Tab player list, V spectator camera
 
         PauseMenuHelper.OnMenuReady(host, menu =>
         {

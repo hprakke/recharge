@@ -458,11 +458,14 @@ internal sealed class MpChatRow : MonoBehaviour
 	public static int ResolveVersion { get; private set; }
 
 	// Builds the row under parent (anchored top-left at the given y, full width). fontSize sets the picture size too.
-	public static MpChatRow Build(Transform parent, TMP_FontAsset font, string line, float width, float fontSize, bool outlined, float y, bool fromTop)
+	// stamp: the chat timestamp ("14:05") shown dim before the message, or null (F7).
+	public static MpChatRow Build(Transform parent, TMP_FontAsset font, string line, float width, float fontSize, bool outlined, float y, bool fromTop,
+		string stamp = null)
 	{
 		var colonIdx = line.IndexOf(": ", StringComparison.Ordinal);
 		var namePart = colonIdx >= 0 ? line.Substring(0, colonIdx) : null;
 		var messagePart = colonIdx >= 0 ? line.Substring(colonIdx + 2) : line;
+		if (!string.IsNullOrEmpty(stamp)) messagePart = "<size=80%><color=#ffffff88>" + stamp + "</color></size>  " + messagePart;
 		return Create(parent, font, namePart, messagePart, null, width, fontSize, outlined, y, fromTop);
 	}
 

@@ -30,11 +30,20 @@ internal sealed class KothMode
 	private float _sendAcc;
 
 	private GameObject _hud;
-	private TextMeshProUGUI _top, _board, _banner;
+	private TextMeshProUGUI _top, _board, _banner, _feedText;
+	// The event feed (F2): who took the hill, when it is contested, who lost it. Every client watches the host's board.
+	private readonly EventFeed _feed = new EventFeed();
+	private readonly HillWatcher _watch = new HillWatcher();
+
+	/// <summary>Seconds on the hill so far, for the Tab list; null outside a round.</summary>
+	public double? ScoreOf(int id) => Active && _rules != null ? _rules.ScoreOf(id) : (double?)null;
+	public double Target => _rules != null ? _rules.Target : KothRules.DefaultTarget;
 	private LineRenderer _ring;
 	private bool _announced;
 
-	public void Begin(int localId, bool isHost, Movement local, IEnumerable<int> players, double hillX, double hillY)
+	/// <param name="target">the host's hill target (F4); <paramref name="timeLimit"/> its round time</param>
+	public void Begin(int localId, bool isHost, Movement local, IEnumerable<int> players, double hillX, double hillY,
+		double target = KothRules.DefaultTarget, double timeLimit = KothRules.DefaultTimeLimit)
 	{
 		End();
 		Active = true;
@@ -43,13 +52,16 @@ internal sealed class KothMode
 		_local = local;
 		_height = MpHudKit.PlayerHeight(local);
 		_hillX = hillX; _hillY = hillY;
-		_rules = new KothRules(players.Append(localId).Distinct());
+		_rules = new KothRules(players.Append(localId).Distinct(), target, System.Math.Max(target, timeLimit));
+		_feed.Clear();
+		_watch.Update(-1, false);
 		_sendAcc = 0f;
 		_announced = false;
 		_hud = MpHudKit.Canvas("KothHud", 410);
 		var t = _hud.transform;
 		_top = MpHudKit.Text(t, "Top", new Vector2(0.5f, 1f), new Vector2(0, -24), new Vector2(900, 50), 28, TextAlignmentOptions.Center);
 		_board = MpHudKit.Text(t, "Board", new Vector2(1f, 1f), new Vector2(-24, -24), new Vector2(420, 260), 22, TextAlignmentOptions.TopRight);
+		_feedText = MpHudKit.Text(t, "Feed", new Vector2(1f, 1f), new Vector2(-24, -300), new Vector2(520, 180), 20, TextAlignmentOptions.TopRight);
 		_banner = MpHudKit.Text(t, "Banner", new Vector2(0.5f, 0.62f), Vector2.zero, new Vector2(1200, 220), 64, TextAlignmentOptions.Center);
 		_banner.text = "KING OF THE HILL\n<size=50%>hold the ring alone to score · first to " + (int)_rules.Target + "s</size>";
 		_bannerUntil = Time.unscaledTime + 4f;
@@ -119,6 +131,15 @@ internal sealed class KothMode
 		var lines = _rules.Scores.OrderByDescending(kv => kv.Value).Take(8)
 			.Select(kv => (kv.Key == _localId ? "<color=#ffd166>" : "") + MpHudKit.NameOf(kv.Key, _localId) + "  <b>" + kv.Value.ToString("0") + "</b>/" + (int)_rules.Target + (kv.Key == _localId ? "</color>" : ""));
 		_board.text = string.Join("\n", lines);
+
+		if (!_rules.Over)
+		{
+			var (change, who) = _watch.Update(_rules.King, _rules.Contested);
+			if (change == HillWatcher.Change.Took) _feed.Add(EventFeed.TookHill(MpHudKit.NameOf(who, _localId)), Time.unscaledTime);
+			else if (change == HillWatcher.Change.Contested) _feed.Add(EventFeed.Contested(), Time.unscaledTime);
+			else if (change == HillWatcher.Change.Lost) _feed.Add(EventFeed.HillFree(MpHudKit.NameOf(who, _localId)), Time.unscaledTime);
+		}
+		_feedText.text = string.Join("\n", _feed.Visible(Time.unscaledTime));
 
 		if (_rules.Over && !_announced)
 		{

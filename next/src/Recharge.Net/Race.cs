@@ -39,6 +39,23 @@ namespace Recharge.Net
         public IReadOnlyList<double> Splits() => RaceMath.Splits(_times);
     }
 
+    /// <summary>
+    /// A race of several laps over the same gates: checkpoint i is gate i % gates on lap i / gates + 1, so the tracker
+    /// and board just see gates × laps checkpoints in order.
+    /// </summary>
+    public static class RaceLaps
+    {
+        public static int Total(int gates, int laps) => Math.Max(1, gates) * Math.Max(1, laps);
+        public static int Gate(int checkpoint, int gates) => gates < 1 ? 0 : checkpoint % gates;
+        /// <summary>1-based lap of a checkpoint (the lap after the last once finished is clamped to the last).</summary>
+        public static int Lap(int checkpoint, int gates, int laps) => gates < 1 ? 1 : Math.Min(Math.Max(1, laps), checkpoint / gates + 1);
+
+        /// <summary>"Lap 2/3 · gate 1/4", or "checkpoint 1/4" for a single lap.</summary>
+        public static string Label(int checkpoint, int gates, int laps) =>
+            laps <= 1 ? "checkpoint " + (Gate(checkpoint, gates) + 1) + "/" + Math.Max(1, gates)
+                : "lap " + Lap(checkpoint, gates, laps) + "/" + laps + " · gate " + (Gate(checkpoint, gates) + 1) + "/" + Math.Max(1, gates);
+    }
+
     public static class RaceMath
     {
         public static double[] Splits(IReadOnlyList<double> times)

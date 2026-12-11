@@ -50,7 +50,18 @@ internal sealed class HideSeekManager
 	private const float TagCooldown = 0.75f;
 
 	private GameObject _hudGo;
-	private TextMeshProUGUI _hudText;
+	private TextMeshProUGUI _hudText, _feedText;
+	// Infection's event feed (F2): who infected whom.
+	private readonly Recharge.Net.EventFeed _feed = new Recharge.Net.EventFeed();
+
+	/// <summary>For the Tab list: whether a player is a seeker / "it" / infected right now.</summary>
+	public bool IsSeeker(int id) => Active && _seekers.Contains(id);
+	public bool IsInfection => _infection;
+	public bool IsTag => _tag;
+	/// <summary>Tag: seconds a player has been "it".</summary>
+	public float ItSeconds(int id) => _itSeconds.TryGetValue(id, out var t) ? t : 0f;
+	/// <summary>Infection: players caught by this one.</summary>
+	public int CatchesOf(int id) => _events.Count(e => e.Actor == id && e.Kind == Recharge.Net.MatchEventKind.Score);
 
 	/// <param name="localMovement">May be null at first; call <see cref="RefreshLocalMovement"/> once the player exists.</param>
 	public void Begin(int localId, Movement localMovement, int seekerId, float hideSeconds, float seekSeconds, bool tag = false,
@@ -61,6 +72,7 @@ internal sealed class HideSeekManager
 		_clock = 0f;
 		_infectionResult = null;
 		_events.Clear();
+		_feed.Clear();
 		_lastSeen.Clear();
 		_inf = _infection ? new Recharge.Net.InfectionRules((players ?? Enumerable.Empty<int>()).Append(localId), seekerId) : null;
 		_lastTagger = -1;
@@ -183,6 +195,7 @@ internal sealed class HideSeekManager
 			if (from < 0 || !_inf.Infect(target, from)) return;
 			_seekers.Add(target);
 			_events.Add(Recharge.Net.MatchEvent.Scored(_clock, from, target));
+			_feed.Add(Recharge.Net.EventFeed.Infected(NameOf(from), NameOf(target)), Time.unscaledTime);
 			_tagCooldown = TagCooldown;
 		}
 		else
@@ -275,6 +288,7 @@ internal sealed class HideSeekManager
 		if (_hudGo != null) Object.Destroy(_hudGo);
 		_hudGo = null;
 		_hudText = null;
+		_feedText = null;
 	}
 
 	private void EnsureHud()
@@ -315,6 +329,7 @@ internal sealed class HideSeekManager
 		_hudText.enableWordWrapping = false;
 
 		_hudGo = canvasGo;
+		_feedText = MpHudKit.Text(canvasGo.transform, "Feed", new Vector2(1f, 1f), new Vector2(-24, -24), new Vector2(520, 200), 22, TextAlignmentOptions.TopRight);
 	}
 
 	private void UpdateHud()
@@ -363,5 +378,6 @@ internal sealed class HideSeekManager
 				break;
 		}
 		_hudText.text = line;
+		if (_feedText != null) _feedText.text = _infection ? string.Join("\n", _feed.Visible(Time.unscaledTime)) : "";
 	}
 }
