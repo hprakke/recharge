@@ -722,6 +722,9 @@ namespace Recharge.Server
                 return Service.Moderate(me, seg[2], Str(body, "action") ?? "", await Resolve(Str(body, "username")).ConfigureAwait(false), Str(body, "reason"), Int(body, "minutes") ?? 0, Int(body, "count") ?? 0);
             if (seg.Length == 4 && seg[3] == "moderation" && method == "GET")
                 return Service.ModerationLog(me, seg[2], req.QueryString["action"]);
+            // K7 welcome message (owner): PUT {text}; "" clears it
+            if (seg.Length == 4 && seg[3] == "welcome" && (method == "PUT" || method == "PATCH"))
+                return Service.SetWelcome(me, seg[2], Str(body, "text"));
             // word filter (moderators): PUT {words?: [...], mode?: "block"|"mask"}
             if (seg.Length == 4 && seg[3] == "filter" && (method == "PUT" || method == "PATCH"))
                 return Service.SetWordFilter(me, seg[2], StrListOrNull(body, "words"), Str(body, "mode"));

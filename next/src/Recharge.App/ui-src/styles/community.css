@@ -74,6 +74,10 @@
 .cat-question { color: #5cc8ff; border-color: rgba(92,200,255,.5); }
 .cat-suggestion { color: var(--green); border-color: var(--green-dim); }
 .badge-pinned { color: #0c1a10; background: var(--green); border-color: var(--green); }
+/* K6: bookmarked threads */
+.badge-bookmark { display: inline-flex; align-items: center; color: var(--green); }
+.bookmark-row .thread-main { color: var(--text); text-decoration: none; }
+.post-tools .btn.is-on { color: var(--green); border-color: color-mix(in srgb, var(--green) 55%, transparent); }
 .status-solved { color: #0c1a10; background: var(--green-dim); border-color: var(--green-dim); }
 .status-closed { color: var(--text-dim); border-style: dashed; }
 .pager { display: flex; align-items: center; justify-content: center; gap: 14px; }

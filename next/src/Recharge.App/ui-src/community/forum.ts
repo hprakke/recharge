@@ -16,6 +16,8 @@ import { CATEGORIES, LIM, STATUSES, cleanText, labelOf, normalizeThread, normali
 import { clearDraft, loadDraft, saveDraft } from './draft.js';
 import { counter, field, formError, imagePicker, textArea, textInput } from './forms.js';
 import { personChip } from './people.js';
+import { filterBookmarks, isBookmarked, loadBookmarks, removeBookmark, type Bookmark } from './bookmarks.js';
+import { icon } from '../icons.js';
 
 export interface View {
   element: HTMLElement;
@@ -45,6 +47,7 @@ function threadRow(thread: ThreadRow): HTMLElement {
   badges.appendChild(categoryBadge(thread.category));
   const status = statusBadge(thread.status);
   if (status) badges.appendChild(status);
+  if (isBookmarked(thread.id)) badges.appendChild(h('span', { className: 'badge badge-bookmark', title: 'Bookmarked', attrs: { 'aria-label': 'Bookmarked' } }, icon('bookmark', 12)));   // K6
   main.appendChild(badges);
   main.appendChild(h('div', { className: 'thread-title', text: thread.title, title: thread.title }));
   if (thread.excerpt) main.appendChild(h('div', { className: 'thread-excerpt dim', text: thread.excerpt.replace(/\s+/g, ' ') }));
@@ -160,6 +163,45 @@ export function forumList(): View {
       searchTimer = window.setTimeout(() => { state.q = text; state.page = 1; void load(); }, 150);
     },
     dispose(): void { disposed = true; window.clearTimeout(searchTimer); },
+  };
+}
+
+/** K6: the Bookmarks tab, threads saved on this device, newest bookmark first. Works offline. */
+export function bookmarksList(): View {
+  const root = h('div', { className: 'forum bookmarks' });
+  const list = h('div', { className: 'thread-list' });
+  root.appendChild(list);
+  let query = '';
+
+  function row(b: Bookmark): HTMLElement {
+    const item = h('div', { className: 'thread-row bookmark-row' });
+    const main = h('a', { className: 'thread-main', attrs: { href: threadRoute(b.id) } });
+    const badges = h('div', { className: 'thread-badges' });
+    if (b.category) badges.appendChild(categoryBadge(b.category));
+    main.appendChild(badges);
+    main.appendChild(h('div', { className: 'thread-title', text: b.title || 'Thread #' + b.id, title: b.title }));
+    main.appendChild(h('div', { className: 'thread-meta dim', text: (b.author ? 'by ' + b.author : '') + (b.author && b.saved ? ' Â· ' : '') + (b.saved ? 'saved ' + relativeTime(new Date(b.saved).toISOString()) : '') }));
+    item.appendChild(main);
+    item.appendChild(button('Remove', { kind: 'ghost', onClick: () => { removeBookmark(b.id); toast('Bookmark removed.', 'success'); paint(); } }));
+    return item;
+  }
+
+  function paint(): void {
+    const all = loadBookmarks();
+    const shown = filterBookmarks(all, query);
+    if (all.length === 0) {
+      list.replaceChildren(emptyState('forum', 'No bookmarks yet', 'Open a thread and press Bookmark to keep it here.', { label: 'Browse the forum', kind: 'secondary', onClick: () => go('#/community/forum') }));
+      return;
+    }
+    if (shown.length === 0) { list.replaceChildren(emptyState('forum', 'No bookmarks match', 'Try a different search.')); return; }
+    list.replaceChildren(...shown.map(row));
+  }
+
+  paint();
+  return {
+    element: root,
+    ready: Promise.resolve(),
+    filter(q: string): void { query = q; paint(); },
   };
 }
 

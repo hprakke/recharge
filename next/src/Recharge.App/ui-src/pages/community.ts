@@ -5,7 +5,7 @@ import { buildRoute } from '../router.js';
 import type { PageModule, ParsedRoute } from '../router.js';
 import { onSession, sessionReady } from '../account/session.js';
 import { openAuthModal } from '../account/index.js';
-import { forumList, type View } from '../community/forum.js';
+import { bookmarksList, forumList, type View } from '../community/forum.js';
 import { threadView } from '../community/thread.js';
 import { playersList } from '../community/players.js';
 import { profileView } from '../community/profile.js';
@@ -14,6 +14,7 @@ import { unreadBadge } from '../social/unread.js';
 
 const TABS = [
   { value: 'forum', label: 'Forum', icon: 'forum' },
+  { value: 'bookmarks', label: 'Bookmarks', icon: 'bookmark' },
   { value: 'players', label: 'Players', icon: 'users' },
   { value: 'friends', label: 'Friends', icon: 'user' },
   { value: 'messages', label: 'Messages', icon: 'forum' },
@@ -28,11 +29,13 @@ function viewFor(route: ParsedRoute, repaint: () => void): View {
   if (route.name === 'community-profile') return profileView(route.params.username, repaint);
   if (route.params.tab === 'friends') return socialTab('friends');
   if (route.params.tab === 'messages') return socialTab('messages', route.params.user);
+  if (route.params.tab === 'bookmarks') return bookmarksList();
   return route.params.tab === 'players' ? playersList() : forumList();
 }
 
 const TITLES: Record<string, string> = {
   forum: 'Ask questions, report bugs and share ideas.',
+  bookmarks: 'Threads you saved on this device.',
   players: 'The people who make things for IGTAP.',
   friends: 'See who is online, and who wants to play.',
   messages: 'Talk to your friends.',
@@ -42,7 +45,7 @@ export const communityPage: PageModule = {
   title: 'Community',
 
   async mount(el, route): Promise<void> {
-    const tab = ['players', 'friends', 'messages'].includes(route.params.tab) ? route.params.tab : 'forum';
+    const tab = ['bookmarks', 'players', 'friends', 'messages'].includes(route.params.tab) ? route.params.tab : 'forum';
     if (tab === 'friends' || tab === 'messages') await ensureSocialStyles();
     const page = pageTemplate({
       title: 'Community',

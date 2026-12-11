@@ -19,10 +19,10 @@ import type { View } from '../community/forum.js';
 import { selectControl } from '../components/select.js';
 import { socialMediaSrc, loadSocialBase, SocialError, createChannel, createServer, deleteChannel, deleteMessage, editMessage, listEmojis, myArsenal, listServers, react, renameChannel, renameServer, setGroupProfile, socialJson, uploadChatMedia, userPath, createCategory, updateCategory, deleteCategory, createRole, updateRole, deleteRole, setMemberRoles, moderate, moderationLog, type ModAction, listServerEmojis, addServerEmoji, removeServerEmoji, type ServerEmoji,
   setWordFilter, createInvite, listInvites, revokeInvite, previewInvite, joinInvite, searchConversation, sendTyping, markAllRead, listPins, setPinned,
-  sendPoll, votePoll, createEvent, rsvpEvent, deleteEvent } from './api.js';
+  sendPoll, votePoll, createEvent, rsvpEvent, deleteEvent, setWelcome } from './api.js';
 import {
   FoldedCategories, POLL_MAX_OPTIONS, deviceStore, eventWhen, findHubLinks, normalizePoll, parseLocalDateTime, pollPercents, replyTarget, splitCodeBlocks, validateEvent, validatePoll,
-  voteCount, voteFor, type HubLink, type Poll, type ServerEvent,
+  voteCount, voteFor, type HubLink, type Poll, type ServerEvent, WELCOME_MAX, WelcomeSeen, welcomeDue,
 } from './chatExtras.js';
 import { loadKind } from '../lib/hub.js';
 import { KIND_LABEL, type Kind } from '../lib/library.js';
@@ -53,7 +53,7 @@ import { CALL_ACCEPT_EVENT, takeCallJoin } from './callAlert.js';
 const PAGE = 40;
 const DEFAULT_GROUP_COLOR = '#2ea043';
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
-const drafts = new Drafts();
+const drafts = new Drafts(deviceStore());   // K10: kept on this device, per account
 
 /** A person's own picture and frame (hub image, then their profile look on top), at a fixed size. Falls back to coloured initials. */
 /** Make an element open `name`'s profile on click / Enter / Space. */
@@ -251,6 +251,7 @@ function hubLinkCard(link: HubLink): HTMLElement {
 
 export function messagesView(initialUser?: string): View {
   const me = currentUser()?.username || '';
+  drafts.useAccount(me);
   const root = h('div', { className: 'social messages' });
   const rail = h('nav', { className: 'server-rail', attrs: { 'aria-label': 'Servers' } });
   const listBox = h('aside', { className: 'conv-list', attrs: { 'aria-label': 'Conversations' } });
@@ -296,6 +297,8 @@ export function messagesView(initialUser?: string): View {
   let deafened = false;
   const speaking = new Set<string>();
   const collapsedCats = new FoldedCategories(deviceStore());   // E10: folded channel categories, remembered per server (key: serverId:cat:kind)
+  const welcomeSeen = new WelcomeSeen(deviceStore());          // K7: welcomes already shown for a join, on this device
+  let welcomeOpen = false;
   const typing = new TypingTracker();          // S7: who is typing where
   let lastTypingPing = 0;
   let searchOpen = false;                      // S1: the in-conversation search bar
@@ -443,8 +446,9 @@ export function messagesView(initialUser?: string): View {
     }
     const manage = s.manage;
     const title = h('div', { className: 'conv-titlebar channel-serverbar' }, h('h2', { className: 'conv-title', text: s.name }));
-    if (manage || s.moderate) {
+    if (manage || s.moderate || s.welcome) {
       const actions = h('div', { className: 'conv-title-actions' });
+      if (s.welcome) actions.append(iconButton('Welcome message', icon('info', 16), () => showWelcome(s), 'channel-head-btn'));   // K7
       if (manage) actions.append(
         iconButton('New category', icon('plus', 16), () => newCategory(s), 'channel-head-btn'),
         iconButton('Server settings', icon('settings', 16), () => openServerSettings(s), 'channel-head-btn'),
@@ -1056,6 +1060,39 @@ export function messagesView(initialUser?: string): View {
     return h('div', { className: 'settings-emoji-add' }, h('div', { className: 'settings-emoji-add-row' }, file), h('div', { className: 'settings-emoji-add-row' }, short, add), msg);
   }
 
+  // ---- K7 welcome message ----
+
+  function showWelcome(s: Server): void {
+    if (!s.welcome || welcomeOpen) return;
+    welcomeOpen = true;
+    modal({
+      title: 'Welcome to ' + s.name,
+      body: h('div', { className: 'server-welcome' }, h('p', { className: 'server-welcome-text', text: s.welcome }), h('p', { className: 'dim server-welcome-by', text: '- ' + s.owner })),
+      actions: [{ label: 'Got it', kind: 'primary' }],
+      onClose: () => { welcomeOpen = false; },
+    });
+  }
+
+  /** Pop up the welcome of a server I just joined, once per join. */
+  function maybeWelcome(): void {
+    if (disposed || welcomeOpen) return;
+    const s = welcomeDue(servers, welcomeSeen);
+    if (!s) return;
+    welcomeSeen.mark(s.id, s.joinedAt || 0);
+    showWelcome(s);
+  }
+
+  function welcomeSection(s: Server): HTMLElement {
+    const area = h('textarea', { className: 'input server-welcome-input', attrs: { rows: '4', maxlength: String(WELCOME_MAX), placeholder: 'Say hello to new members: what this server is for, where to start...', 'aria-label': 'Welcome message' } }) as HTMLTextAreaElement;
+    area.value = s.welcome || '';
+    const save = button('Save', { kind: 'primary', onClick: () => {
+      setWelcome(s.id, area.value.trim()).then((text) => { mergeServer({ ...(servers.find((x) => x.id === s.id) || s), welcome: text }); toast(text ? 'Welcome message saved' : 'Welcome message cleared', 'success'); })
+        .catch((x) => toast('Could not save the welcome message: ' + describeError(x), 'error'));
+    } });
+    const preview = button('Preview', { kind: 'ghost', onClick: () => showWelcome({ ...s, welcome: area.value.trim() }) });
+    return settingsSection('Welcome message', h('p', { className: 'dim', text: 'New members see this once when they join.' }), area, h('div', { className: 'settings-row' }, preview, save));
+  }
+
   function openServerSettings(s0: Server): void {
     const body = h('div', { className: 'server-settings' });
     let emojis: ServerEmoji[] = [];
@@ -1074,6 +1111,7 @@ export function messagesView(initialUser?: string): View {
         renameServer(s.id, name).then((up) => { mergeServer(up); render(); }).catch((x) => toast('Could not rename: ' + describeError(x), 'error'));
       } });
       body.appendChild(settingsSection('Server name', h('div', { className: 'settings-row' }, nameInput, saveName)));
+      if (s.owner.toLowerCase() === me.toLowerCase()) body.appendChild(welcomeSection(s));   // K7: owner only
 
       // Roles
       const rolesBox = h('div', { className: 'settings-roles' });
@@ -1254,6 +1292,7 @@ export function messagesView(initialUser?: string): View {
       paintRail();
       paintList();
       if (current) { paintHead(); syncVoicePane(); }
+      maybeWelcome();
     } catch {
       // The rail is still usable (Home and + work); a reconnect reload will retry.
     }
@@ -1263,6 +1302,7 @@ export function messagesView(initialUser?: string): View {
     const s = normalizeServer(raw);
     if (!s) return;
     mergeServer(s);
+    maybeWelcome();
     if (isChannel() && !serverOfChannel(current)) leave();   // deleted channel, or we were removed
     if (isChannel()) { const ch = channelOf(current); if (ch) currentName = ch.name; }
     paintRail();

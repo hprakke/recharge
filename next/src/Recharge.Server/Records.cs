@@ -112,6 +112,10 @@ namespace Recharge.Server
         public string[] FilterWords { get; set; } = Array.Empty<string>();
         /// <summary>"block" refuses a matching message; "mask" stars the match out. Old rows read as "block".</summary>
         public string FilterMode { get; set; } = "block";
+        /// <summary>K7: the welcome message new members see, set by the owner. Old rows read as none.</summary>
+        public string Welcome { get; set; } = "";
+        /// <summary>K7: when each member joined after welcome messages existed (ms). Old rows and the founding owner have no entry.</summary>
+        public Dictionary<string, long> JoinedAt { get; set; } = new();
     }
 
     /// <summary>An invite code to a server; keyed by code. Expires 0 never runs out; MaxUses 0 is unlimited.</summary>

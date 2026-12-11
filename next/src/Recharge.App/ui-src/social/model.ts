@@ -33,6 +33,7 @@ export interface Server {
   /** S5: the word filter (only sent to moderators). */ filter?: { words: string[]; mode: 'block' | 'mask' } | null;
   /** V8: warnings I was given here, newest first. */ warnings?: Warning[];
   /** E6: upcoming events, soonest first. */ events?: ServerEvent[];
+  /** K7: the owner's welcome message ("" when none) and when I joined (0: founder, or joined before K7). */ welcome?: string; joinedAt?: number;
 }
 
 const STATES: PresenceState[] = ['online', 'game', 'lobby', 'editing', 'offline'];
@@ -192,6 +193,7 @@ export function normalizeServer(raw: unknown): Server | null {
     memberCount: num(o.memberCount) || members.length,
     filter: f ? { words: list(f.words).map(text).filter(Boolean), mode: f.mode === 'mask' ? 'mask' : 'block' } : null,
     events: normalizeEvents(o.events),
+    welcome: text(o.welcome), joinedAt: num(o.joinedAt),
     warnings: list(o.warnings).map((w) => ({ reason: text(obj(w).reason), ts: num(obj(w).ts) })).filter((w) => w.reason),
     id, name: text(o.name) || id, icon: text(o.icon), owner: text(o.owner), manage: o.manage === true, moderate: o.moderate === true || o.manage === true,
     members, channels,

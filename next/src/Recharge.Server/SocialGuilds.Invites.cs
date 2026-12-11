@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 
@@ -132,10 +133,39 @@ namespace Recharge.Server
                 if (i.MaxUses > 0 && i.Uses >= i.MaxUses) _invites.Remove(i.Code);
                 else _invites.Put(i.Code, i);
                 s.Members = s.Members.Append(me).ToArray();
+                MarkJoined(s, me);
                 _servers.Put(s.Id, s);
                 GrantServerEmojis(me, s.Id);
                 PushServer(s);
                 return ServerView(s, me);
+            }
+        }
+
+        // ---- K7 welcome message ----
+
+        public const int WelcomeChars = 1000;
+
+        /// <summary>Note when someone joins (caller holds _gate), so their app shows the welcome message once.</summary>
+        private void MarkJoined(ServerRec s, string who)
+        {
+            s.JoinedAt ??= new Dictionary<string, long>();
+            s.JoinedAt[who] = Now();
+        }
+
+        /// <summary>The owner sets the message new members see when they join; empty clears it.</summary>
+        public object SetWelcome(string meName, string id, string? text)
+        {
+            lock (_gate)
+            {
+                string me = Norm(meName);
+                ServerRec s = ServerFor(me, id);
+                if (s.OwnerId != me) throw new SocialException(403, "Only the server's owner can set the welcome message.");
+                string clean = CleanText(text);
+                if (clean.Length > WelcomeChars) throw new SocialException(400, "A welcome message is " + WelcomeChars + " characters at most.");
+                s.Welcome = clean;
+                _servers.Put(s.Id, s);
+                PushServer(s);
+                return new { id = s.Id, welcome = s.Welcome };
             }
         }
     }

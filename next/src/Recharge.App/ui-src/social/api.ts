@@ -127,6 +127,11 @@ export function deleteChannel(serverId: string, channelId: string): Promise<void
   return socialJson('DELETE', serverPath(serverId) + '/channels/' + userPath(channelId)).then(() => undefined);
 }
 
+/** K7: the owner sets the welcome message new members see; "" clears it. */
+export function setWelcome(serverId: string, text: string): Promise<string> {
+  return socialJson<{ welcome?: unknown }>('PUT', serverPath(serverId) + '/welcome', { text }).then((r) => (typeof r?.welcome === 'string' ? r.welcome : ''));
+}
+
 /** Change a server's name (owner or admin). */
 export function renameServer(serverId: string, name: string): Promise<Server> {
   return socialJson<unknown>('PATCH', serverPath(serverId), { name }).then((raw) => one(raw, normalizeServer));

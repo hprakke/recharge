@@ -16,12 +16,14 @@ import { STATUS_EXPIRY_CHOICES, STATUS_MAX, liveStatus } from './chatExtras.js';
 import { feedConnected, openFeed, type FeedEvent } from './events.js';
 import { joinLobby, parseJoin } from './invites.js';
 import { isJoinable, messagesRoute, normalizeFriends, presenceLabel, stateOf, validateUsername, type Friend, type FriendsData } from './model.js';
-import { sortFriends, type FriendSort } from './chatTools.js';
+import { groupFriends, sortFriends, type FriendSort } from './chatTools.js';
 import { selectControl } from '../components/select.js';
 
 // S16: how the list is ordered and whether offline friends show; kept while the app runs
 let friendSort: FriendSort = 'status';
 let onlineOnly = false;
+// K8: split the list into Playing / Online / Offline (on unless turned off; kept while the app runs)
+let grouped = true;
 
 /** The person's own picture and frame, at list size: the hub's record (picture, frame) with their profile look on top. */
 function personAvatar(name: string): HTMLElement {
@@ -178,9 +180,18 @@ export function friendsView(): View {
       const onlyBox = h('input', { attrs: { type: 'checkbox' } });
       onlyBox.checked = onlineOnly;
       onlyBox.addEventListener('change', () => { onlineOnly = onlyBox.checked; paint(); });
+      const groupBox = h('input', { attrs: { type: 'checkbox' } });
+      groupBox.checked = grouped;
+      groupBox.addEventListener('change', () => { grouped = groupBox.checked; paint(); });
       const tools = h('div', { className: 'social-friend-tools' }, h('p', { className: 'dim social-note', text: online + ' online' }), sortSel,
+        h('label', { className: 'settings-check' }, groupBox, h('span', { text: 'Group by status' })),
         h('label', { className: 'settings-check' }, onlyBox, h('span', { text: 'Online only' })));
-      const rows = sorted.length ? sorted.map(row) : [h('p', { className: 'dim', text: 'None of your friends are online right now.' })];
+      const rows: HTMLElement[] = !sorted.length ? [h('p', { className: 'dim', text: 'None of your friends are online right now.' })]
+        : !grouped ? sorted.map(row)
+        : groupFriends(data.friends, friendSort, onlineOnly).flatMap((g) => [
+          h('h3', { className: 'social-subheading friend-group-' + g.key }, g.label, h('span', { className: 'social-count', text: String(g.friends.length) })),
+          ...g.friends.map(row),
+        ]);
       body.appendChild(section('Friends', data.friends.length, tools, ...rows));
     }
     if (data.blocked.length > 0) {

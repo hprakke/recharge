@@ -92,6 +92,8 @@ namespace Recharge.Server
             manage = IsAdmin(s, me),
             moderate = IsModerator(s, me),
             memberCount = s.Members.Length,
+            welcome = s.Welcome ?? "",
+            joinedAt = s.JoinedAt is not null && s.JoinedAt.TryGetValue(me, out long joined) ? joined : 0L,
             filter = IsModerator(s, me) ? new { words = s.FilterWords ?? Array.Empty<string>(), mode = FilterModeOf(s) } : null,
             warnings = WarningsFor(s.Id, me),
             members = s.Members.Select(k => (object)new { username = Display(k), state = MemberState(me, k), admin = IsAdmin(s, k), roles = MemberRoleIds(s.Id, k), moderator = IsModerator(s, k), mutedUntil = MutedUntil(s.Id, k), status = StatusFor(me, k).Text }).ToList(),
@@ -270,6 +272,7 @@ namespace Recharge.Server
                 if (s.Members.Contains(who)) throw new SocialException(409, Display(who) + " is already in this server.");
                 if (IsBanned(s.Id, who)) throw new SocialException(403, Display(who) + " is banned from this server.");
                 s.Members = s.Members.Append(who).ToArray();
+                MarkJoined(s, who);
                 _servers.Put(s.Id, s);
                 GrantServerEmojis(who, s.Id);   // joining unlocks the server's emoji into your arsenal, forever
                 PushServer(s);
@@ -299,6 +302,7 @@ namespace Recharge.Server
                     return new { status = who == me ? "left" : "removed" };
                 }
                 s.Members = rest;
+                s.JoinedAt?.Remove(who);
                 if (s.OwnerId == who) s.OwnerId = rest[0];
                 _servers.Put(s.Id, s);
                 PushServer(s);

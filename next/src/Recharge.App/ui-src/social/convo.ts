@@ -1,5 +1,6 @@
 /** The messaging model: thread merge, send state, day grouping, conversation list and unread rules. DOM-free so the tests can import it. */
 import type { Conversation, FriendsData, Member, Message, PresenceState, Reactions, ReplyRef } from './model.js';
+import type { KeyStore } from './chatTools.js';
 
 export type SendState = 'sent' | 'sending' | 'failed';
 
@@ -371,12 +372,77 @@ export function shouldMarkRead(list: ThreadMessage[], sentUpTo: number, visible:
   return top > sentUpTo ? top : 0;
 }
 
-/** Drafts survive switching chats while the page is open. */
+/** K10: where unsent text is kept on this device, one entry per account. */
+export const DRAFTS_KEY = 'recharge.social.drafts';
+/** At most this many conversations keep a draft; the oldest go first. */
+export const DRAFTS_MAX = 100;
+/** Drafts older than this are dropped instead of restored. */
+export const DRAFTS_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const DRAFT_MAX_CHARS = 8000;
+
+interface DraftRow { text: string; saved: number }
+
+/**
+ * Drafts survive switching chats, leaving the page and restarting the app (K10, extending S8). Without a store, or
+ * before useAccount names someone, they live in memory only.
+ */
 export class Drafts {
-  private map = new Map<string, string>();
-  get(id: string): string { return this.map.get(id.toLowerCase()) || ''; }
-  set(id: string, text: string): void {
-    if (text) this.map.set(id.toLowerCase(), text);
-    else this.map.delete(id.toLowerCase());
+  private map = new Map<string, DraftRow>();
+  private store: KeyStore | null;
+  private key = '';
+  constructor(store: KeyStore | null = null) {
+    this.store = store;
+  }
+
+  /** Switch to an account's saved drafts. Memory-only drafts typed before this are kept for that account. */
+  useAccount(user: string, now: number = Date.now()): void {
+    const key = user ? DRAFTS_KEY + '.' + user.toLowerCase() : '';
+    if (key === this.key) return;
+    const carried = this.key ? new Map<string, DraftRow>() : this.map;
+    this.key = key;
+    this.map = new Map<string, DraftRow>();
+    if (key && this.store) {
+      try {
+        const raw = JSON.parse(this.store.getItem(key) || '{}') as unknown;
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
+            const row = v as Partial<DraftRow> | null;
+            if (!row || typeof row.text !== 'string' || !row.text || typeof row.saved !== 'number') continue;
+            if (now - row.saved > DRAFTS_MAX_AGE_MS) continue;
+            this.map.set(id.toLowerCase(), { text: row.text.slice(0, DRAFT_MAX_CHARS), saved: row.saved });
+          }
+        }
+      } catch { /* a damaged entry starts empty */ }
+    }
+    for (const [id, row] of carried) this.map.set(id, row);
+    if (carried.size) this.save();
+  }
+
+  get(id: string): string { return this.map.get(id.toLowerCase())?.text || ''; }
+
+  set(id: string, text: string, now: number = Date.now()): void {
+    if (!id) return;
+    const k = id.toLowerCase();
+    const before = this.map.get(k);
+    if (text) {
+      if (before && before.text === text) return;
+      this.map.delete(k);   // re-insert so the newest edit is last
+      this.map.set(k, { text: text.slice(0, DRAFT_MAX_CHARS), saved: now });
+      while (this.map.size > DRAFTS_MAX) this.map.delete(this.map.keys().next().value as string);
+    } else {
+      if (!before) return;
+      this.map.delete(k);
+    }
+    this.save();
+  }
+
+  private save(): void {
+    if (!this.key || !this.store) return;
+    try {
+      if (this.map.size === 0) { if (this.store.removeItem) this.store.removeItem(this.key); else this.store.setItem(this.key, '{}'); return; }
+      const out: Record<string, DraftRow> = {};
+      for (const [id, row] of this.map) out[id] = row;
+      this.store.setItem(this.key, JSON.stringify(out));
+    } catch { /* storage full or off: the draft stays in memory */ }
   }
 }

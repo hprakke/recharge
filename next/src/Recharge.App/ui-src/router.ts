@@ -190,7 +190,7 @@ export function parseRoute(hash: string): ParsedRoute {
         params: { tab: 'forum' },
       };
     }
-    if (segments.length === 2 && (second === 'forum' || second === 'players' || second === 'friends' || second === 'messages')) {
+    if (segments.length === 2 && (second === 'forum' || second === 'bookmarks' || second === 'players' || second === 'friends' || second === 'messages')) {
       return {
         ...base,
         name: 'community-' + second,
