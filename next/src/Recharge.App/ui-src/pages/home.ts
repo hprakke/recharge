@@ -10,10 +10,15 @@ import { authorName, imagesSettled, itemMedia, KIND_ICON } from '../components/i
 import { invalidateInstalled, loadInstalled, loadKind, onHubChange } from '../lib/hub.js';
 import { safeHref } from '../community/format.js';
 import { perfRouteData } from '../perf.js';
-import { recheckProfile } from '../account/session.js';
+import { currentUser, recheckProfile, sessionReady } from '../account/session.js';
 import { refreshMpIdentity } from '../account/identity.js';
+import { socialJson } from '../social/api.js';
+import { messagesRoute, normalizeFriends, presenceLabel } from '../social/model.js';
+import { openGameFolder } from '../settings/api.js';
+import { readList, safeStore, toggleInList, writeList } from '../lib/libraryNav.js';
 import {
-  annotate, installedCounts, installedItems, isEmbeddedMod, itemRoute, KINDS, newestAcross, SUMMARY_GROUPS, updateLabel, updatesOf,
+  annotate, greeting, HOME_HIDDEN_KEY, hubStats, hubStatsLine, installedCounts, installedItems, isEmbeddedMod, itemRoute, KINDS, LAST_PLAYED_KEY,
+  newestAcross, onlineFriends, parseLastPlayed, SUMMARY_GROUPS, timeAgo, tipOfDay, TIPS, updateLabel, updatesOf,
   type Item, type Kind, type Lists,
 } from '../lib/library.js';
 import type { PageModule } from '../router.js';
@@ -167,6 +172,147 @@ function card(title: string, search: string, ...children: Node[]): HTMLElement {
   return node;
 }
 
+// ---- Home overnight (H1-H8) ----
+
+const hiddenCards = (): string[] => readList(safeStore(), HOME_HIDDEN_KEY);
+let restoreHost: HTMLElement | null = null;
+let statsLine: HTMLElement | null = null;
+let friendsHost: HTMLElement | null = null;
+
+/** A side card with a small × that hides it until "Show hidden cards" brings it back (H7). */
+function dismissable(id: string, node: HTMLElement): HTMLElement {
+  node.dataset.card = id;
+  node.classList.add('home-card-dismissable');
+  const close = h('button', { className: 'home-card-close', attrs: { type: 'button', title: 'Hide this card', 'aria-label': 'Hide this card' } });
+  close.appendChild(icon('x', 14));
+  close.addEventListener('click', () => {
+    writeList(safeStore(), HOME_HIDDEN_KEY, toggleInList(hiddenCards().filter((c) => c !== id), id));
+    node.remove();
+    paintRestore();
+  });
+  node.appendChild(close);
+  return node;
+}
+
+/** "Show hidden cards (n)": brings every hidden card back. */
+function paintRestore(): void {
+  if (!restoreHost) return;
+  const count = hiddenCards().length;
+  restoreHost.hidden = count === 0;
+  restoreHost.replaceChildren();
+  if (count === 0) return;
+  const link = h('button', { className: 'link-btn', attrs: { type: 'button' }, text: 'Show hidden cards (' + count + ')' });
+  link.addEventListener('click', () => {
+    writeList(safeStore(), HOME_HIDDEN_KEY, []);
+    buildExtras(generation);
+  });
+  restoreHost.appendChild(link);
+}
+
+/** The optional side cards (quick actions, last played, friends online, tip), minus the hidden ones, above the restore link. */
+function buildExtras(token: number): void {
+  if (!sideHost || !restoreHost) return;
+  for (const old of Array.from(sideHost.querySelectorAll('[data-card]'))) old.remove();
+  friendsHost = null;
+  const hidden = hiddenCards();
+  const add = (id: string, node: HTMLElement | null): void => {
+    if (node && !hidden.includes(id)) sideHost?.insertBefore(dismissable(id, node), restoreHost);
+  };
+  add('quick', quickActionsCard());
+  add('lastPlayed', lastPlayedCard());
+  if (!hidden.includes('friends')) {
+    friendsHost = card('Friends online', 'friends online social people');
+    friendsHost.appendChild(loadingRow());
+    add('friends', friendsHost);
+    void paintFriends(token);
+  }
+  add('tip', tipCard());
+  paintRestore();
+}
+
+/** New map, Upload, Open game folder (H8). */
+function quickActionsCard(): HTMLElement {
+  const row = h('div', { className: 'home-quick' });
+  row.append(
+    button('New map', { kind: 'secondary', icon: 'amplifier', title: 'Start a new map in the Amplifier', onClick: () => go('#/amp/new') }),
+    button('Upload', { kind: 'secondary', icon: 'plus', title: 'Publish a mod, map or skin to the hub', onClick: () => go('#/library?view=uploads&upload=1') }),
+    button('Game folder', {
+      kind: 'secondary', icon: 'folder', title: 'Open the IGTAP folder',
+      onClick: () => void openGameFolder().catch((error) => toast(describeError(error), 'error')),
+    })
+  );
+  return card('Quick actions', 'quick actions new map upload open game folder amplifier', row);
+}
+
+/** Tip of the day, with "Next tip" to step through the rest (H5). */
+function tipCard(): HTMLElement {
+  let offset = 0;
+  const text = h('p', { className: 'home-tip-text', text: tipOfDay(new Date()) });
+  const next = h('button', { className: 'link-btn', attrs: { type: 'button' }, text: 'Next tip' });
+  next.addEventListener('click', () => { offset += 1; text.textContent = tipOfDay(new Date(), TIPS, offset); });
+  return card('Tip of the day', 'tip of the day help shortcuts', text, next);
+}
+
+/** The map last started from Recharge (H2): played again in one click, or opened in the Library. Null when none. */
+function lastPlayedCard(): HTMLElement | null {
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(LAST_PLAYED_KEY); } catch { /* none */ }
+  const last = parseLastPlayed(raw);
+  if (!last) return null;
+  const link = h('a', { className: 'mini-row', attrs: { href: itemRoute({ kind: last.kind, id: last.id }) } });
+  const badge = h('span', { className: 'mini-icon kind-maps' });
+  badge.appendChild(icon(KIND_ICON.maps, 18));
+  const text = h('span', { className: 'mini-text' });
+  text.appendChild(h('span', { className: 'mini-name', text: last.name }));
+  const when = timeAgo(last.at, Date.now());
+  if (when) text.appendChild(h('span', { className: 'mini-sub', text: 'Played ' + when }));
+  link.append(badge, text);
+  const play = button('Play again', { kind: 'primary', icon: 'play', title: 'Start the game straight into this map' });
+  play.classList.add('home-wide-btn');
+  play.addEventListener('click', () => {
+    play.disabled = true;
+    call('game.testMap', { folder: last.folder }).then(() => {
+      try { localStorage.setItem(LAST_PLAYED_KEY, JSON.stringify({ ...last, at: Date.now() })); } catch { /* not remembered */ }
+      toast('Starting ' + last.name + '…', 'success');
+    }, (error) => toast('Could not start the map: ' + describeError(error), 'error'))
+      .finally(() => window.setTimeout(() => { play.disabled = false; }, 3000));
+  });
+  return card('Last played', 'last played map play again', link, play);
+}
+
+/** Friends who are online, joinable ones first; each opens the conversation with them (H4). Only when signed in. */
+async function paintFriends(token: number): Promise<void> {
+  const host = friendsHost;
+  if (!host) return;
+  const me = await sessionReady().catch(() => null);
+  if (token !== generation || !friendsHost) return;
+  // Signed out: no friends card at all (removed, so the page search never brings it back empty).
+  if (!me) { host.remove(); return; }
+  host.hidden = false;
+  try {
+    const data = normalizeFriends(await socialJson('GET', '/api/friends'));
+    if (token !== generation) return;
+    const online = onlineFriends(data.friends, 6);
+    if (online.length === 0) {
+      fillCard(host, h('p', { className: 'dim', text: data.friends.length ? 'None of your friends are online.' : 'No friends yet.' }),
+        h('a', { className: 'link-btn', attrs: { href: '#/community/friends' }, text: 'Open friends' }));
+      return;
+    }
+    const list = h('div', { className: 'home-friends' });
+    for (const friend of online) {
+      const row = h('a', { className: 'home-friend', attrs: { href: messagesRoute(friend.username), title: 'Message ' + friend.username } });
+      row.appendChild(h('span', { className: 'home-friend-dot is-' + friend.state }));
+      row.appendChild(h('span', { className: 'home-friend-name', text: friend.username }));
+      row.appendChild(h('span', { className: 'home-friend-state', text: presenceLabel(friend.state, friend.detail) }));
+      list.appendChild(row);
+    }
+    fillCard(host, list, h('a', { className: 'link-btn', attrs: { href: '#/community/friends' }, text: 'All friends' }));
+  } catch (error) {
+    if (token !== generation) return;
+    fillCard(host, h('p', { className: 'dim', text: 'Friends could not be loaded (' + describeError(error) + ').' }));
+  }
+}
+
 export const homePage: PageModule = {
   title: 'Home',
 
@@ -184,6 +330,10 @@ export const homePage: PageModule = {
       })
     );
     const copy = h('div', { className: 'hero-copy' });
+    // H1: "Good evening, name" (the name once the session is known).
+    const hello = h('p', { className: 'home-greeting', text: greeting(new Date().getHours(), currentUser()?.username) });
+    copy.appendChild(hello);
+    void sessionReady().then((me) => { hello.textContent = greeting(new Date().getHours(), me?.username); }, () => undefined);
     const actions = h('div', { className: 'hero-actions' });
     const vanilla = button('Play', { kind: 'primary', icon: 'play', title: 'Starts the game without mods', onClick: () => launch(false) });
     const modded = button('Play modded', { kind: 'secondary', icon: 'sparkles', title: 'Starts the game with mods', onClick: () => launch(true) });
@@ -220,9 +370,14 @@ export const homePage: PageModule = {
     libraryHost = card('Your library', 'your library installed maps mods skins backgrounds');
     libraryHost.appendChild(loadingRow());
     side.appendChild(libraryHost);
+    restoreHost = h('div', { className: 'home-restore', hidden: true });
+    side.appendChild(restoreHost);
     const grid = (homeGrid = h('div', { className: 'home-grid home-main' }));
     newHost = card('New on the hub', 'new on the hub newest recent items');
     newHost.classList.add('home-card-wide');
+    // H6: how much the hub holds, filled once the lists load.
+    statsLine = h('p', { className: 'home-stats dim', hidden: true });
+    newHost.appendChild(statsLine);
     newHost.appendChild(loadingRow());
     grid.appendChild(newHost);
     layout.append(side, grid);
@@ -249,6 +404,7 @@ export const homePage: PageModule = {
 
     el.appendChild(page);
     const token = ++generation;
+    buildExtras(token);
     unsubscribe?.();
     unsubscribe = onHubChange(() => { if (token === generation) void loadData(token); });
     await Promise.race([Promise.all([loadGame(), loadData(token)]), new Promise((resolve) => window.setTimeout(resolve, 15000))]);
@@ -262,6 +418,7 @@ export const homePage: PageModule = {
     unsubscribe = null;
     root = null;
     newHost = updatesHost = homeGrid = sideHost = libraryHost = null;
+    restoreHost = statsLine = friendsHost = null;
     gameRow = null;
     playButtons = [];
     moddedButton = null;
@@ -342,7 +499,8 @@ function paintLibrary(counts: ReturnType<typeof installedCounts> | null): void {
 function fillCard(host: HTMLElement | null, ...nodes: Node[]): void {
   if (!host) return;
   const title = host.querySelector('.panel-title');
-  host.replaceChildren(...(title ? [title] : []), ...nodes);
+  const close = host.querySelector(':scope > .home-card-close');
+  host.replaceChildren(...(title ? [title] : []), ...nodes, ...(close ? [close] : []));
 }
 
 /** A New-on-the-hub tile: the item's picture, then its name, creator and a two-line description. The card is full
@@ -406,14 +564,21 @@ async function loadData(token: number): Promise<void> {
   const updates = updatesOf(mine);
   paintLibrary(installed ? installedCounts(mine) : null);
   const fresh = newestAcross(annotated, 8);
+  const stats: Node[] = [];
+  if (statsLine) {
+    const line = hubStatsLine(hubStats(lists));
+    statsLine.textContent = line ? 'On the hub: ' + line : '';
+    statsLine.hidden = !line;
+    stats.push(statsLine);
+  }
   if (fresh.length > 0) {
     const tiles = h('div', { className: 'hub-tile-grid' });
     for (const item of fresh) tiles.appendChild(hubTile(item));
-    fillCard(newHost, tiles);
+    fillCard(newHost, ...stats, tiles);
   } else if (failed.length > 0) {
-    fillCard(newHost, errorState('The hub could not be reached, so there is nothing new to show.', () => { void loadData(generation); }));
+    fillCard(newHost, ...stats, errorState('The hub could not be reached, so there is nothing new to show.', () => { void loadData(generation); }));
   } else {
-    fillCard(newHost, emptyState('sparkles', 'Nothing yet', 'New items from the hub will show up here.'));
+    fillCard(newHost, ...stats, emptyState('sparkles', 'Nothing yet', 'New items from the hub will show up here.'));
   }
 
   if (updates.length > 0 && updatesHost) {
