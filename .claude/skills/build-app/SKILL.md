@@ -14,3 +14,10 @@ Setup: `docs/local-setup.md`. Mirrors `.github/workflows/update-hub.yml` (`build
 4. Report the result. Windows build: run `dist\windows-x64\recharge.exe`. Linux build: run it in WSL.
 
 If only checking that code compiles, `dotnet build next/src/Recharge.App` is enough. If loader/module source changed, also use the `stage-loader` skill — the app build only copies the committed DLLs.
+
+## Downloadable setup exe (Windows)
+
+After step 3 for `windows-x64`: `powershell -ExecutionPolicy Bypass -File installer/local-setup/build.ps1` makes
+`dist/Recharge-LocalBuild-Setup.exe`, one self-extracting file built with Windows' own IExpress (no NSIS needed). It
+installs to `%LOCALAPPDATA%\Recharge-LocalBuild` with "Recharge (local build)" shortcuts and launches it, never touching
+the official install. To check it without installing: `Recharge-LocalBuild-Setup.exe /T:<dir> /C /Q` only extracts.
