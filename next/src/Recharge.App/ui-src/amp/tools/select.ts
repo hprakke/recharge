@@ -5,15 +5,20 @@ import { topAt } from './cells.js';
 import type { Tool, ToolApi } from './types.js';
 import { MARKER_KINDS, TRIGGERS } from '../content/triggers.js';
 import { contentLayerOf } from '../core/layers.js';
+import { snapStep, snapTo } from '../core/snap.js';
 
 /** The eight drag handles of a trigger zone: sx / sy are -1 (left / bottom), 0 (middle) or 1 (right / top). */
 export const ZONE_HANDLES: Array<{ sx: -1 | 0 | 1; sy: -1 | 0 | 1 }> = [
   { sx: -1, sy: 1 }, { sx: 0, sy: 1 }, { sx: 1, sy: 1 }, { sx: -1, sy: 0 }, { sx: 1, sy: 0 }, { sx: -1, sy: -1 }, { sx: 0, sy: -1 }, { sx: 1, sy: -1 },
 ];
 
-/** A zone resized by a handle dragged to level point (lx, ly): it stays centred on its cell, so the far side follows; sizes snap to 16 units (none under 16). */
-export function resizeZone(t: { w: number; h: number }, handle: { sx: number; sy: number }, cx: number, cy: number, lx: number, ly: number, fine = false): { w: number; h: number } {
-  const snap = (half: number): number => Math.max(16, fine ? Math.round(half * 2) : Math.round((half * 2) / 16) * 16);
+/**
+ * A zone resized by a handle dragged to level point (lx, ly): it stays centred on its cell, so the far side follows; sizes snap
+ * to the snap step (B2; `true`: whole units, `false`: 16) and are never under 16.
+ */
+export function resizeZone(t: { w: number; h: number }, handle: { sx: number; sy: number }, cx: number, cy: number, lx: number, ly: number, step: number | boolean = false): { w: number; h: number } {
+  const by = step === true ? 0 : step === false ? 16 : step;
+  const snap = (half: number): number => Math.max(16, snapTo(half * 2, by));
   return { w: handle.sx ? snap(Math.abs(lx - cx)) : t.w, h: handle.sy ? snap(Math.abs(ly - cy)) : t.h };
 }
 
@@ -142,8 +147,8 @@ export const select: Tool = {
       const z = selectedZone(api);
       if (!z) return;
       const [lx, ly] = api.camera.toLevel(p.sx, p.sy);
-      const snap = (v: number): number => (p.shift ? Math.round(v) : Math.round(v / 16) * 16);
-      const tx = snap(lx - z.cx), ty = snap(ly - z.cy);
+      const step = snapStep(api.state.snap ?? 16, p.shift);
+      const tx = snapTo(lx - z.cx, step), ty = snapTo(ly - z.cy, step);
       if (tx !== (z.t.tx ?? 0) || ty !== (z.t.ty ?? 0)) { api.edit(z.layer, z.key, { ...(api.map.get(z.layer, z.key) as object), tx, ty }); api.redraw(); }
       return;
     }
@@ -151,7 +156,7 @@ export const select: Tool = {
       const z = selectedZone(api);
       if (!z) return;
       const [lx, ly] = api.camera.toLevel(p.sx, p.sy);
-      const size = resizeZone(z.t, resizing.handle, z.cx, z.cy, lx, ly, p.shift);
+      const size = resizeZone(z.t, resizing.handle, z.cx, z.cy, lx, ly, snapStep(api.state.snap ?? 16, p.shift));
       if (size.w !== z.t.w || size.h !== z.t.h) { api.edit(z.layer, z.key, { ...(api.map.get(z.layer, z.key) as object), ...size }); api.redraw(); }
       return;
     }

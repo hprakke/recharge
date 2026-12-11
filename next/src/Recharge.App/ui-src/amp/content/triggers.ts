@@ -77,6 +77,34 @@ export function newTrigger(kind: string): Trigger {
   return t;
 }
 const kindOf = (t: Trigger): string => (TRIGGER_KINDS[t.kind] ? t.kind : 'background');
+/** B3: the direction fields of a zone (teleport end, move, push, wind), as (x, y) pairs in level units. */
+const VECTORS: Array<['tx' | 'dx' | 'vx' | 'wx', 'ty' | 'dy' | 'vy' | 'wy']> = [['tx', 'ty'], ['dx', 'dy'], ['vx', 'vy'], ['wx', 'wy']];
+
+/** A zone turned a quarter turn (`by` 1: counter-clockwise): its size swaps and its direction fields turn with it. */
+export function turnTrigger(value: unknown, by: number): Trigger {
+  const t: Trigger = { ...norm(value) };
+  const q = ((by % 4) + 4) % 4;
+  if (q % 2) { const w = t.w; t.w = t.h; t.h = w; }
+  for (const [a, b] of VECTORS) {
+    if (typeof t[a] !== 'number' && typeof t[b] !== 'number') continue;
+    let x = t[a] ?? 0, y = t[b] ?? 0;
+    for (let i = 0; i < q; i++) { const k = x; x = -y; y = k; }
+    t[a] = x + 0; t[b] = y + 0;
+  }
+  return t;
+}
+
+/** A zone mirrored left-right (`x`) or up-down (`y`): its direction fields flip across the axis. */
+export function flipTrigger(value: unknown, axis: 'x' | 'y'): Trigger {
+  const t: Trigger = { ...norm(value) };
+  for (const pair of VECTORS) {
+    const f = axis === 'x' ? pair[0] : pair[1];
+    const v = t[f];
+    if (typeof v === 'number') t[f] = -v + 0;
+  }
+  return t;
+}
+
 const norm = (v: unknown): Trigger => ({ kind: 'background', w: 256, h: 256, ...((v as Partial<Trigger>) || {}) });
 
 /** The text shown on a zone (the old triggerLabel). */
@@ -167,6 +195,8 @@ export const triggers: ContentType = {
     const b = triggers.brushes.find((x) => x.id === kindOf(norm(value)));
     return b ? { brush: b } : null;
   },
+  rotate: (value, by) => turnTrigger(value, by),
+  flip: (value, axis) => flipTrigger(value, axis),
   options(value): OptionDef[] {
     const t = norm(value), k = kindOf(t);
     const out: OptionDef[] = [{
