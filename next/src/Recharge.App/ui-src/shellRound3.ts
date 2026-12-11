@@ -144,7 +144,7 @@ export async function openBugReport(gather: () => Promise<string>): Promise<void
 
 // --- N6: shortcut sheet rows ---------------------------------------------------------------------------------------
 
-/** Keys added in rounds 2-3, on top of the app-wide list. In-game keys are the defaults (the key file can change them). */
+/** Keys added in rounds 2-3, on top of the app-wide list. In-game keys are the defaults (Recharge/Mods/recharge.multiplayer/keys.txt can change them). */
 export const MORE_SHORTCUTS: Shortcut[] = [
   { keys: 'Ctrl+= / Ctrl+- / Ctrl+0', what: 'Zoom in / out / reset', where: 'Anywhere' },
   { keys: 'J / K', what: 'Next / previous item', where: 'Library detail panel' },
@@ -154,6 +154,10 @@ export const MORE_SHORTCUTS: Shortcut[] = [
   { keys: 'B + 1–8', what: 'Emote', where: 'In game (multiplayer)' },
   { keys: 'V / Shift+V', what: 'Spectate next / previous player', where: 'In game (multiplayer)' },
   { keys: 'Y / N', what: 'Ready check: ready / not ready', where: 'In game (multiplayer)' },
+  { keys: 'Alt + 1–8', what: 'Quick chat phrase', where: 'In game (multiplayer)' },
+  { keys: 'F1', what: 'Name tags: fade / always / hidden', where: 'In game (multiplayer)' },
+  { keys: 'F2 / F3', what: 'Course bests table / input display', where: 'In game' },
+  { keys: 'F5 / F9', what: 'Practice save / load (single player)', where: 'In game' },
 ];
 
 /** The sheet rows: fixed shortcuts, then every palette command that carries a key hint (no duplicates by keys). */
