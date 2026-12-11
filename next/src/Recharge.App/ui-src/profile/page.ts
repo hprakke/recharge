@@ -15,6 +15,16 @@ import {
 import { isExpired, type Ext, type ShowcaseItem } from './schema.js';
 import { EXCLUSIVE_THEMES, ownsStyle } from './exclusive.js';
 import { nameStyle } from '../lib/library.js';
+import { button } from '../components/button.js';
+import { toast } from '../components/toast.js';
+import { profileBadges, profileLink } from './badges.js';
+
+function copyProfileLink(username: string): void {
+  const link = profileLink(username);
+  const done = (): void => toast('Link to ' + username + '\'s profile copied.', 'success');
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done, () => { toast('Could not copy: ' + link, 'info'); });
+  else toast('Copy this link: ' + link, 'info');
+}
 
 export interface ProfileData {
   hub: Profile;
@@ -240,8 +250,10 @@ export function renderProfile(d: ProfileData, o: PageOptions): HTMLElement {
   const legacy = nameStyle(author.name_color);
   styleName(name, ext.name, { compact: false, legacy: { color: legacy.color, background: legacy.background } });
   nameRow.appendChild(name);
-  if (d.hub.admin) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Admin' }));
-  else if (d.hub.moderator) nameRow.appendChild(h('span', { className: 'badge badge-installed', text: 'Moderator' }));
+  // P3: role badges (Admin or Moderator) and Map maker with the number of published maps.
+  for (const b of profileBadges(d.hub)) {
+    nameRow.appendChild(h('span', { className: 'badge ' + (b.id === 'mapmaker' ? 'badge-mapmaker' : 'badge-installed'), text: b.label, title: b.title }));
+  }
   who.appendChild(nameRow);
   const sub: string[] = [];
   if (ext.content.pronouns) sub.push(ext.content.pronouns);
@@ -253,7 +265,10 @@ export function renderProfile(d: ProfileData, o: PageOptions): HTMLElement {
     who.appendChild(h('div', { className: 'pstatus' }, status.emoji ? h('span', { className: 'pstatus-emoji', text: status.emoji }) : null, status.text ? h('span', { text: status.text }) : null));
   }
   head.appendChild(who);
-  if (o.actions) head.appendChild(o.actions);
+  // P8: share this profile (not in the editor preview).
+  const share = d.preview ? null : button('Share profile', { kind: 'secondary', onClick: () => copyProfileLink(author.username) });
+  if (o.actions) { if (share) o.actions.appendChild(share); head.appendChild(o.actions); }
+  else if (share) head.appendChild(h('div', { className: 'profile-friend-actions' }, share));
   card.appendChild(head);
 
   if (d.restricted) {

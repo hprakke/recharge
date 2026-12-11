@@ -236,6 +236,17 @@ details.pe-group:not([open]) > summary.pe-group-title::after { transform: rotate
 .pe-preset.is-on { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
 .pe-preset-art { height: 36px; border-radius: 3px; background: linear-gradient(120deg, var(--s1) 0 30%, var(--s2) 30% 65%, var(--s3) 65%); }
 .pe-preset-name { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* P7: banner colour swatches, each a small still banner. */
+.pe-ban-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
+.pe-ban-swatch { padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); cursor: pointer; }
+.pe-ban-swatch:hover { border-color: var(--line-hi); }
+.pe-ban-swatch.is-on { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
+.pe-ban-swatch .profile-banner { --pb-height: 30px; height: 30px; border-radius: 3px; pointer-events: none; }
+/* P6: saved looks. */
+.pe-looks .pe-item { cursor: default; }
+.pe-look-load { justify-content: flex-start; text-align: left; }
+/* P3: map maker badge. */
+.badge-mapmaker { border-color: var(--pa, var(--green)); color: var(--pa, var(--green)); }
 .pe-right { position: sticky; top: 64px; display: flex; flex-direction: column; gap: 10px; min-width: 0; max-height: calc(100vh - 120px); overflow-y: auto; padding: 2px 4px 14px 2px; }
 .pe-right-head { display: flex; justify-content: space-between; align-items: baseline; }
 .pe-preview-host { min-width: 0; padding: 24px 24px 56px; border: 1px dashed var(--line); border-radius: var(--radius); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; max-height: calc(100vh - 300px); scrollbar-width: thin; }

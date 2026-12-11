@@ -21,10 +21,13 @@ import {
   PROFILE_VIS, SHAPES, SPACINGS, STAT_IDS, STAT_STYLES, STATUS_STYLES, WEIGHTS, defaultExt, frameColorCount, httpsUrl, move, sanitize,
   type Ext,
 } from './schema.js';
-import { applySiteIcon, avatarNode, linkInfo } from './render.js';
+import { applySiteIcon, avatarNode, bannerNode, linkInfo } from './render.js';
 import { EXCLUSIVE_ANIMS, EXCLUSIVE_FRAMES, SIGNATURE_PRESETS, ownsStyle } from './exclusive.js';
 import { FRAME_PATTERNS, FRAME_WEIGHTS, frameId, parseFrame, partsOf, type FrameParts } from './frameParts.js';
 import { currentUser } from '../account/session.js';
+import {
+  GRADIENT_DIRECTIONS, LOOK_NAME_MAX, MAX_LOOKS, addLook, angleOf, applyLook, bannerSwatches, directionOf, loadLooks, randomLook, removeLook, storeLooks,
+} from './looks.js';
 
 export interface Env {
   ctx: Ctx;
@@ -151,14 +154,60 @@ async function avatarColors(path: string | null): Promise<string[] | null> {
 
 function presetsPanel(env: Env): HTMLElement[] {
   const { ctx } = env;
-  // "Generation" (random Generate / Match-my-avatar) removed per the overhaul; the preset grid stays.
+  // "Generation" (Generate / Match-my-avatar) was removed in the overhaul; a single Random look button is back (P5).
   const grid = h('div', { className: 'pe-presets' });
   // Your own signature presets first (only their owner sees them), then the shared ones.
   const mine = SIGNATURE_PRESETS.filter((x) => ownsStyle(x.owner, currentUser()?.username)).map((x) => x.preset as Preset);
   for (const preset of [...mine, ...PRESETS]) grid.appendChild(swatch(preset, ctx.get().theme.preset === preset.id, () => env.replace(applyPreset(ctx.get(), preset))));
+  // P5: one click for a random (always valid) look: frame built from parts, its colours and a name gradient.
+  const random = button('Random look', { kind: 'secondary', icon: 'sparkles', onClick: () => env.replace(randomLook(ctx.get())) });
   return [
-    group('Theme presets (' + PRESETS.length + ')', row('Pick a preset', 'You can change anything afterwards.', grid, PRESETS.map((p) => p.label).join(' '))),
+    group('Theme presets (' + PRESETS.length + ')', row('Pick a preset', 'You can change anything afterwards.', grid, PRESETS.map((p) => p.label).join(' ')),
+      row('Random look', 'A random frame, colours and name gradient. Undo brings your look back.', h('div', { className: 'pe-inline' }, random), 'random shuffle surprise generate')),
+    group('My looks', savedLooksRow(env)),
   ];
+}
+
+/** localStorage, or null where it is unavailable (it can throw on access). */
+function lookStorage(): Storage | null {
+  try { return window.localStorage; } catch { return null; }
+}
+
+/** P6: your own looks, saved on this computer under a name; load or delete them. */
+function savedLooksRow(env: Env): HTMLElement {
+  const { ctx } = env;
+  const list = h('div', { className: 'pe-list pe-looks' });
+  const nameInput = h('input', { className: 'input', attrs: { type: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: String(LOOK_NAME_MAX), placeholder: 'Name this look', 'aria-label': 'Look name' } });
+  const paint = (): void => {
+    const looks = loadLooks(lookStorage());
+    list.replaceChildren();
+    if (looks.length === 0) list.appendChild(h('p', { className: 'dim', text: 'No saved looks yet.' }));
+    for (const look of looks) {
+      const line = h('div', { className: 'pe-item' });
+      const load = h('button', { className: 'btn btn-ghost pe-item-name pe-look-load', text: look.name, title: 'Use this look', attrs: { type: 'button' } });
+      load.addEventListener('click', () => {
+        try { env.replace(applyLook(look, ctx.get())); toast('Look "' + look.name + '" applied. Save to keep it.', 'success'); }
+        catch (e) { toast(e instanceof Error ? e.message : String(e), 'error'); }
+      });
+      line.append(load, iconButton('x', 'Delete ' + look.name, () => {
+        if (!storeLooks(lookStorage(), removeLook(loadLooks(lookStorage()), look.name))) toast('Could not update your saved looks.', 'error');
+        paint();
+      }));
+      list.appendChild(line);
+    }
+  };
+  const save = (): void => {
+    const next = addLook(loadLooks(lookStorage()), nameInput.value, ctx.get());
+    if (!next) { toast('Give the look a name first.', 'info'); nameInput.focus(); return; }
+    if (!storeLooks(lookStorage(), next)) { toast('Could not save the look on this computer.', 'error'); return; }
+    toast('Look saved.', 'success');
+    nameInput.value = '';
+    paint();
+  };
+  nameInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); save(); } });
+  paint();
+  const form = h('div', { className: 'pe-inline' }, nameInput, button('Save look', { kind: 'primary', onClick: save }));
+  return row('Saved looks', 'Up to ' + MAX_LOOKS + ', kept on this computer. A look holds colours and effects only; the same name replaces the old one.', h('div', { className: 'pe-text' }, form, list), 'save load my looks favourites store');
 }
 
 /** Ready-made name gradients: 2-4 #rrggbb stops and an angle (all valid as linear-gradient name colours). */
@@ -231,6 +280,8 @@ function namePanel(env: Env): HTMLElement[] {
   if (n().mode === 'gradient') {
     rows.push(row('Gradient presets (' + NAME_GRADIENTS.length + ')', 'Pick one, then tweak the colours or angle below.', nameGradientGrid(ctx), NAME_GRADIENTS.map((g) => g.label).join(' ')));
     rows.push(stopsRow(ctx, 'Gradient colours', 'Up to 4 stops.', () => n().colors, (e, v) => { e.name.colors = v; }, 2, LIMITS.nameStops, 'name:stops', 'stops'));
+    rows.push(segmentedRow(ctx, 'Gradient direction', 'Quick picks for the angle below.', GRADIENT_DIRECTIONS.map((d) => ({ value: d.value, label: d.label })),
+      () => directionOf(n().angle), (e, v) => { const a = angleOf(v); if (a !== null) e.name.angle = a; }, 'direction horizontal diagonal vertical', true));
     rows.push(sliderRow(ctx, 'Gradient angle', '', 0, 360, 5, '°', () => n().angle, (e, v) => { e.name.angle = v; }, 'name:angle', 'direction'));
   }
   const effects = group('Effects', 
@@ -336,6 +387,23 @@ function avatarPanel(env: Env): HTMLElement[] {
 
 /* ---------------- banner ---------------- */
 
+/** P7: ready-made banner colours, each drawn as a small banner with your pattern, dim and tint, so you see it before you pick. */
+function bannerSwatchRow(env: Env): HTMLElement {
+  const { ctx } = env;
+  const grid = h('div', { className: 'pe-ban-swatches', attrs: { role: 'radiogroup', 'aria-label': 'Banner colour swatches' } });
+  const current = ctx.get().banner;
+  for (const colour of bannerSwatches(ctx.get())) {
+    const on = current.colors[0] === colour;
+    const b = h('button', { className: 'pe-ban-swatch' + (on ? ' is-on' : ''), title: colour,
+      attrs: { type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', 'aria-label': 'Banner colour ' + colour } });
+    // Still previews: no animation layer in a 30px tile.
+    b.appendChild(bannerNode({ ...current, mode: 'color', colors: [colour], anim: 'none' }, null));
+    b.addEventListener('click', () => { ctx.change((e) => { e.banner.colors[0] = colour; }); ctx.rebuild(); });
+    grid.appendChild(b);
+  }
+  return row('Suggested colours', 'Deep shades of your own colours first. Each tile previews your banner in that colour.', grid, 'swatch palette banner colour color');
+}
+
 function bannerPanel(env: Env): HTMLElement[] {
   const { ctx } = env;
   const b = (): Ext['banner'] => ctx.get().banner;
@@ -343,7 +411,10 @@ function bannerPanel(env: Env): HTMLElement[] {
     segmentedRow(ctx, 'Fill', 'The base layer. A picture (uploaded below) sits on top of it, and the overlays stack over everything — mix them freely.', BANNER_MODES, () => b().mode, (e, v) => { e.banner.mode = v; if ((v === 'gradient' || v === 'image') && e.banner.colors.length < 2) e.banner.colors = [e.banner.colors[0] ?? '#1f3a2a', '#c63ed8']; }, 'solid gradient picture image', true),
   ];
   // Solid base colour (plain fill). A picture mode still shows the gradient base below, so a solid picture base is set via equal stops.
-  if (b().mode === 'color') base.push(plainColorRow(ctx, 'Banner colour', '', () => b().colors[0], (e, v) => { e.banner.colors[0] = v; }, 'ban:c0', 'color'));
+  if (b().mode === 'color') {
+    base.push(plainColorRow(ctx, 'Banner colour', '', () => b().colors[0], (e, v) => { e.banner.colors[0] = v; }, 'ban:c0', 'color'));
+    base.push(bannerSwatchRow(env));
+  }
   // Gradient base: shown for Gradient and also for Picture, so a picture can sit over a gradient (or show it through transparency).
   if (b().mode === 'gradient' || b().mode === 'image') {
     base.push(stopsRow(ctx, 'Base colours', b().mode === 'image' ? 'The gradient behind the picture (shows through transparent pictures).' : 'Up to 3 stops.', () => b().colors, (e, v) => { e.banner.colors = v; }, 2, LIMITS.bannerStops, 'ban:stops', 'stops gradient base'));
