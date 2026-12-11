@@ -497,3 +497,38 @@
 .mod-log-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .mod-filter { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .social-friend-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+/* ---- round 2: recent emoji (E1), code blocks (E3), hub cards (E4), polls (E5), events (E6), status (E9) ---- */
+.emoji-recent { padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.emoji-recent[hidden] { display: none; }
+.emoji-recent-title { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; padding: 0 2px 2px; }
+.emoji-recent-items { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.msg-codeblock { position: relative; margin: 4px 0; padding: 8px 10px; max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 8%, var(--bg)); font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 0.85em; line-height: 1.4; white-space: pre; }
+.msg-codeblock code { font: inherit; }
+.msg-codeblock-lang { display: block; font-size: 12px; margin-bottom: 4px; text-transform: lowercase; }
+.msg-hub-card { margin-top: 6px; max-width: 420px; }
+.msg-card-by { font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.msg-poll { margin-top: 6px; max-width: 440px; display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line-hi); border-radius: var(--radius-sm); background: var(--bg); }
+.msg-poll-q { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.msg-poll-opt { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.msg-poll-opt:hover, .msg-poll-opt:focus-visible { border-color: var(--line-hi); }
+.msg-poll-opt.is-mine { border-color: var(--green); }
+.msg-poll-opt:disabled { cursor: default; opacity: .7; }
+.msg-poll-bar { position: absolute; inset: 0 auto 0 0; width: var(--pct, 0%); background: color-mix(in srgb, var(--green) 18%, transparent); transition: width .25s ease-out; pointer-events: none; }
+.msg-poll-text, .msg-poll-pct { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.msg-poll-foot { font-size: 14px; }
+.poll-form-options { display: flex; flex-direction: column; gap: 6px; }
+.channel-events-empty { margin: 2px 10px 6px; font-size: 14px; }
+.channel-event { margin: 2px 6px 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); display: flex; flex-direction: column; gap: 2px; }
+.channel-event.is-live { border-color: var(--green); }
+.channel-event-when { font-size: 13px; color: var(--green); }
+.channel-event-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.channel-event-who { font-size: 13px; }
+.channel-event-rsvp { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
+.channel-event-btn { padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-dim); font: inherit; font-size: 13px; cursor: pointer; }
+.channel-event-btn:hover { color: var(--text); background: var(--hover); }
+.channel-event-btn.is-on { color: var(--text); border-color: var(--green); background: var(--green-dim); }
+.channel-event-del { margin-left: auto; width: 22px; height: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--text-dim); }
+.member-pane-namebox { min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+.member-pane-status, .member-status { font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 180px; }
+.social-status { font-size: 15px; color: var(--text-dim); font-style: italic; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.social-status-btn .glyph-label { max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

@@ -11,7 +11,8 @@ import { authorName } from '../components/itemCard.js';
 import { hubAuthor } from '../community/hubUsers.js';
 import { profileRoute } from '../community/format.js';
 import type { View } from '../community/forum.js';
-import { socialJson, userPath } from './api.js';
+import { getMyStatus, setMyStatus, socialJson, userPath, type MyStatus } from './api.js';
+import { STATUS_EXPIRY_CHOICES, STATUS_MAX, liveStatus } from './chatExtras.js';
 import { feedConnected, openFeed, type FeedEvent } from './events.js';
 import { joinLobby, parseJoin } from './invites.js';
 import { isJoinable, messagesRoute, normalizeFriends, presenceLabel, stateOf, validateUsername, type Friend, type FriendsData } from './model.js';
@@ -59,7 +60,46 @@ export function friendsView(): View {
   const form = h('form', { className: 'social-add' }, input, send);
   const status = h('span', { className: 'social-live dim' });
   const body = h('div', { className: 'social-body' });
-  root.append(h('div', { className: 'social-bar' }, form, status), addError, body);
+  // E9: your own custom status, shown to friends and in member lists
+  let myStatus: MyStatus = { statusText: '', statusExpires: 0 };
+  const statusBtn = button('Set a status', { kind: 'ghost', icon: 'sparkles', onClick: () => editStatus() });
+  statusBtn.classList.add('social-status-btn');
+  root.append(h('div', { className: 'social-bar' }, form, statusBtn, status), addError, body);
+
+  function paintMyStatus(): void {
+    const shown = liveStatus(myStatus.statusText, myStatus.statusExpires);
+    const label = statusBtn.querySelector('.glyph-label');
+    if (label) label.textContent = shown || 'Set a status';
+    statusBtn.title = shown ? 'Your status: ' + shown + (myStatus.statusExpires ? ' (clears ' + new Date(myStatus.statusExpires).toLocaleString() + ')' : '') : 'Tell your friends what you are up to';
+  }
+
+  function editStatus(): void {
+    const input = h('input', { className: 'input', attrs: { type: 'text', maxlength: String(STATUS_MAX), placeholder: 'What are you up to?', 'aria-label': 'Status', autocomplete: 'off' } });
+    input.value = liveStatus(myStatus.statusText, myStatus.statusExpires);
+    let expiry = 0;
+    const expirySel = selectControl(STATUS_EXPIRY_CHOICES.map((c) => ({ value: String(c.value), label: c.label })), { label: 'Clear after', value: '0', onChange: (v) => { expiry = Number(v) || 0; } });
+    const err = h('p', { className: 'form-error', attrs: { role: 'alert' }, hidden: true });
+    const save = (text: string): void => {
+      setMyStatus(text, text ? expiry : 0).then((next) => { myStatus = next; paintMyStatus(); toast(next.statusText ? 'Status set' : 'Status cleared', 'success'); })
+        .catch((e) => toast('Could not save your status: ' + describeError(e), 'error'));
+    };
+    modal({
+      title: 'Your status',
+      body: h('div', { className: 'group-form' }, input, expirySel, err),
+      actions: [
+        { label: 'Clear', kind: 'secondary', onClick: () => { save(''); } },
+        {
+          label: 'Save', kind: 'primary', onClick: () => {
+            const text = input.value.trim();
+            if (text.length > STATUS_MAX) { err.hidden = false; err.textContent = 'A status is ' + STATUS_MAX + ' characters at most.'; return false; }
+            save(text);
+            return undefined;
+          },
+        },
+      ],
+    });
+    input.focus();
+  }
 
   function paintStatus(): void {
     const on = feedConnected();
@@ -82,6 +122,8 @@ export function friendsView(): View {
     const text = h('div', { className: 'social-text' });
     text.appendChild(personName(friend.username));
     text.appendChild(h('div', { className: 'social-sub' }, presenceDot(friend), presenceLabel(friend.state, friend.detail)));
+    const custom = liveStatus(friend.status || '', friend.statusUntil || 0);
+    if (custom) text.appendChild(h('div', { className: 'social-status', text: custom, title: custom }));   // E9
     item.appendChild(text);
     const actions = h('div', { className: 'social-actions' });
     if (isJoinable(friend.state, friend.join)) {
@@ -189,6 +231,7 @@ export function friendsView(): View {
         friend.state = stateOf(event.state);
         friend.detail = String(event.detail || '');
         friend.join = String(event.join || '');
+        if (typeof event.status === 'string') { friend.status = event.status; friend.statusUntil = Number(event.statusUntil) || 0; }
         paint();
       }
     } else if (event.type === 'friends' || event.type === 'reset' || event.type === 'connected') {
@@ -198,6 +241,8 @@ export function friendsView(): View {
     if (event.type === 'connected' || event.type === 'disconnected') paintStatus();
   });
   paintStatus();
+  paintMyStatus();
+  void getMyStatus().then((s) => { if (!disposed) { myStatus = s; paintMyStatus(); } }).catch(() => undefined);
 
   return {
     element: root,

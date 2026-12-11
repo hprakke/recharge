@@ -1,7 +1,12 @@
 /** Reusable emoji popover: category tabs, custom-art tab with upload, caret-safe pick callback. */
 import { h } from '../dom.js';
-import { ARSENAL, EMOJI_CATEGORIES, onCustomEmojis, setArsenal, setCustomEmojis, type CustomEmoji } from './emojis.js';
+import { ARSENAL, EMOJI_CATEGORIES, customByShort, onCustomEmojis, setArsenal, setCustomEmojis, type CustomEmoji } from './emojis.js';
 import { listEmojis, myArsenal, socialMediaSrc, uploadEmoji } from './api.js';
+import { RecentEmojis, deviceStore } from './chatExtras.js';
+
+// E1: shared by every picker (composer and reactions), kept on this device
+let recent: RecentEmojis | null = null;
+const recentEmojis = (): RecentEmojis => (recent ??= new RecentEmojis(deviceStore()));
 
 const SHORT_RE = /^[a-z0-9_]{2,32}$/;
 const EMOJI_TYPES = ['image/png', 'image/gif', 'image/webp'];
@@ -42,12 +47,33 @@ export function emojiPopover(onPick: (value: string, custom?: CustomEmoji) => vo
     h('div', { className: 'emoji-upload-row' }, fileInput),
     h('div', { className: 'emoji-upload-row' }, shortInput, addBtn),
     note);
-  const panel = h('div', { className: 'emoji-pop', attrs: { role: 'dialog', 'aria-label': label }, hidden: true }, tabs, grid, uploadBox);
+  const recentRow = h('div', { className: 'emoji-recent', attrs: { role: 'group', 'aria-label': 'Recently used' }, hidden: true });
+  const panel = h('div', { className: 'emoji-pop', attrs: { role: 'dialog', 'aria-label': label }, hidden: true }, recentRow, tabs, grid, uploadBox);
   document.body.appendChild(panel);
 
   const tabButtons = new Map<string, HTMLButtonElement>();
 
   function pickerValue(custom: CustomEmoji): string { return ':' + custom.shortcode + ':'; }
+
+  /** E1: the emoji you picked last, newest first; custom ones no longer known are left out. */
+  function renderRecent(): void {
+    const items = recentEmojis().list().filter((v) => !/^:[A-Za-z0-9_+-]{1,32}:$/.test(v) || customByShort.has(v.slice(1, -1)));
+    recentRow.replaceChildren();
+    recentRow.hidden = items.length === 0;
+    if (items.length === 0) return;
+    recentRow.appendChild(h('div', { className: 'emoji-recent-title dim', text: 'Recently used' }));
+    const row = h('div', { className: 'emoji-recent-items' });
+    for (const value of items.slice(0, 8)) {
+      const custom = /^:.+:$/.test(value) ? customByShort.get(value.slice(1, -1)) : undefined;
+      const face = custom
+        ? h('img', { attrs: { src: socialMediaSrc(custom.url), alt: '', decoding: 'async' } })
+        : h('span', { attrs: { 'aria-hidden': 'true' }, text: value });
+      const item = h('button', { className: 'emoji-item' + (custom ? ' emoji-item-custom' : ''), title: value, attrs: { type: 'button', 'aria-label': value } }, face);
+      item.addEventListener('click', () => pick(value, custom));
+      row.appendChild(item);
+    }
+    recentRow.appendChild(row);
+  }
 
   function renderGrid(): void {
     grid.replaceChildren();
@@ -132,6 +158,7 @@ export function emojiPopover(onPick: (value: string, custom?: CustomEmoji) => vo
   }
 
   function pick(value: string, custom?: CustomEmoji): void {
+    recentEmojis().add(value);
     onPick(value, custom);
     close();
   }
@@ -182,9 +209,10 @@ export function emojiPopover(onPick: (value: string, custom?: CustomEmoji) => vo
       a.setAttribute('aria-expanded', 'true');
       opened = true;
       active = api;
+      renderRecent();
       select(tabName);
       place(a);
-      const first = grid.querySelector<HTMLElement>('.emoji-item') || tabButtons.get(tabName);
+      const first = recentRow.querySelector<HTMLElement>('.emoji-item') || grid.querySelector<HTMLElement>('.emoji-item') || tabButtons.get(tabName);
       first?.focus();
     },
     close(returnFocus = false): void {

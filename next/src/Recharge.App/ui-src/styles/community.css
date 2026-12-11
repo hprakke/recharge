@@ -131,3 +131,10 @@
 .profile-upload .card-media { aspect-ratio: 16 / 9; }
 .badge-sub { color: var(--text-dim); }
 .profile-friend-actions { margin-left: auto; display: flex; gap: 8px; align-self: flex-end; }
+/* E7: private notes on a profile */
+.profile-actions-col { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; align-self: flex-end; }
+.profile-actions-col .profile-friend-actions { margin-left: 0; }
+.profile-note { width: min(320px, 100%); display: flex; flex-direction: column; gap: 4px; }
+.profile-note-head { display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
+.profile-note-saved { margin-left: auto; }
+.profile-note-input { min-height: 0; resize: vertical; font-size: 15px; }

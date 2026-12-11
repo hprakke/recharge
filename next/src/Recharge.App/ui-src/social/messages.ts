@@ -18,7 +18,14 @@ import { imagePicker } from '../community/forms.js';
 import type { View } from '../community/forum.js';
 import { selectControl } from '../components/select.js';
 import { socialMediaSrc, loadSocialBase, SocialError, createChannel, createServer, deleteChannel, deleteMessage, editMessage, listEmojis, myArsenal, listServers, react, renameChannel, renameServer, setGroupProfile, socialJson, uploadChatMedia, userPath, createCategory, updateCategory, deleteCategory, createRole, updateRole, deleteRole, setMemberRoles, moderate, moderationLog, type ModAction, listServerEmojis, addServerEmoji, removeServerEmoji, type ServerEmoji,
-  setWordFilter, createInvite, listInvites, revokeInvite, previewInvite, joinInvite, searchConversation, sendTyping, markAllRead, listPins, setPinned } from './api.js';
+  setWordFilter, createInvite, listInvites, revokeInvite, previewInvite, joinInvite, searchConversation, sendTyping, markAllRead, listPins, setPinned,
+  sendPoll, votePoll, createEvent, rsvpEvent, deleteEvent } from './api.js';
+import {
+  FoldedCategories, POLL_MAX_OPTIONS, deviceStore, eventWhen, findHubLinks, normalizePoll, parseLocalDateTime, pollPercents, replyTarget, splitCodeBlocks, validateEvent, validatePoll,
+  voteCount, voteFor, type HubLink, type Poll, type ServerEvent,
+} from './chatExtras.js';
+import { loadKind } from '../lib/hub.js';
+import { KIND_LABEL, type Kind } from '../lib/library.js';
 import {
   INVITE_EXPIRY_CHOICES, INVITE_USE_CHOICES, MOD_LOG_ACTIONS, SLOW_MODE_CHOICES, TypingTracker, durationLabel, editedTitle, firstUnreadId, fullDate, hitSnippet,
   inviteSummary, memberCountLabel, mergeHits, parseFilterWords, parseInviteCode, reactionTooltip, relativeStamp, searchThread, shouldPingTyping, typingText, unmutedUnread,
@@ -206,10 +213,40 @@ function fmtInto<T extends Node>(parent: T, text: string): T {
   return parent;
 }
 
+/** E3: plain runs get inline formatting; ```fenced``` blocks are literal text in a <pre> (never parsed, never HTML). */
 function renderMessageText(text: string): HTMLElement {
   const invite = parseInvite(text);
   if (invite) return inviteCard(invite);
-  return fmtInto(h('div', { className: 'msg-text' }), text);
+  const box = h('div', { className: 'msg-text' });
+  for (const part of splitCodeBlocks(text)) {
+    if (part.kind === 'code') {
+      const pre = h('pre', { className: 'msg-codeblock' });
+      if (part.lang) pre.appendChild(h('span', { className: 'msg-codeblock-lang dim', text: part.lang }));
+      pre.appendChild(h('code', { text: part.text }));
+      box.appendChild(pre);
+    } else fmtInto(box, part.text);
+  }
+  return box;
+}
+
+/** E4: a hub item linked in a message, as a card; the name and author fill in from the Library's list when it is known. */
+function hubLinkCard(link: HubLink): HTMLElement {
+  const kind = link.kind as Kind;
+  const label = KIND_LABEL[kind] || 'Item';
+  const name = h('div', { className: 'msg-card-name', text: link.id });
+  const by = h('div', { className: 'msg-card-by dim' });
+  const node = h('div', { className: 'msg-card msg-hub-card' });
+  node.appendChild(icon(kind === 'skins' ? 'user' : kind === 'mods' ? 'sparkles' : 'map', 22));
+  node.appendChild(h('div', { className: 'msg-card-text' }, h('div', { className: 'msg-card-kind dim', text: label + ' on the hub' }), name, by));
+  const href = libraryRoute(kind, link.id);
+  if (href) node.appendChild(button('Open', { kind: 'secondary', onClick: () => go(href) }));
+  void loadKind(kind).then((items) => {
+    const item = items.find((i) => i.id === link.id);
+    if (!item || !node.isConnected) return;
+    name.textContent = item.name;
+    by.textContent = item.author ? 'by ' + item.author : '';
+  }).catch(() => undefined);
+  return node;
 }
 
 export function messagesView(initialUser?: string): View {
@@ -258,7 +295,7 @@ export function messagesView(initialUser?: string): View {
   let voicePaneShown = false;
   let deafened = false;
   const speaking = new Set<string>();
-  const collapsedCats = new Set<string>();   // server channel categories the user has folded away (key: serverId:kind)
+  const collapsedCats = new FoldedCategories(deviceStore());   // E10: folded channel categories, remembered per server (key: serverId:cat:kind)
   const typing = new TypingTracker();          // S7: who is typing where
   let lastTypingPing = 0;
   let searchOpen = false;                      // S1: the in-conversation search bar
@@ -323,11 +360,12 @@ export function messagesView(initialUser?: string): View {
       area.focus();
     });
   });
+  const pollBtn = iconButton('New poll', icon('grid', 18), () => newPoll());
   const error = h('p', { className: 'form-error', attrs: { role: 'alert' }, hidden: true });
   const replyBar = h('div', { className: 'reply-preview', hidden: true });
   const pictures = imagePicker(4, [], true);   // images + one video, checked by validateImages in error()
   const mediaBox = h('div', { className: 'composer-media' }, pictures.element);
-  const composer = h('form', { className: 'composer' }, replyBar, mediaBox, h('div', { className: 'composer-line' }, area, emoji.button, inviteBtn, sendBtn), h('div', { className: 'composer-row' }, error, count));
+  const composer = h('form', { className: 'composer' }, replyBar, mediaBox, h('div', { className: 'composer-line' }, area, emoji.button, pollBtn, inviteBtn, sendBtn), h('div', { className: 'composer-row' }, error, count));
   // S9: a bar that takes you to the first message you haven't read (loading older history when it's further back)
   const unreadBar = h('button', { className: 'jump-unread', attrs: { type: 'button' }, hidden: true });
   unreadBar.append(icon('chevron-left', 14), h('span', { className: 'jump-unread-text', text: 'Jump to first unread' }));
@@ -464,7 +502,7 @@ export function messagesView(initialUser?: string): View {
         className: 'channel-cat-toggle',
         attrs: { type: 'button', 'aria-expanded': folded ? 'false' : 'true', title: (folded ? 'Show ' : 'Hide ') + label },
       }, h('span', { className: 'channel-cat-caret' }, icon(folded ? 'chevron-right' : 'chevron-down', 14)), h('span', { className: 'channel-cat-label', text: label }));
-      toggle.addEventListener('click', () => { if (folded) collapsedCats.delete(key); else collapsedCats.add(key); paintChannels(); });
+      toggle.addEventListener('click', () => { collapsedCats.toggle(key); paintChannels(); });
       head.appendChild(toggle);
       if (manage) {
         if (cat) head.appendChild(iconButton('Edit category', icon('settings', 14), () => editCategory(s, cat), 'channel-cat-add'));
@@ -474,11 +512,85 @@ export function messagesView(initialUser?: string): View {
       if (!folded) for (const ch of chans) channelRow(ch);
     };
 
+    paintEvents(s);
     // Uncategorised channels keep the Text / Voice split; named categories list their channels (text first).
     group('', 'Text Channels', undefined, 'text');
     group('', 'Voice Channels', undefined, 'voice');
     for (const cat of s.categories) group(cat.id, cat.name, cat);
     if (s.channels.length === 0 && !manage) channelItems.appendChild(h('p', { className: 'dim conv-empty', text: 'No channels yet.' }));
+  }
+
+  // ---- E6 server events ----
+  /** Upcoming events at the top of the channel list: when, who's going, and your going / maybe answer. Folds like a category. */
+  function paintEvents(s: Server): void {
+    const events = s.events || [];
+    const key = s.id + ':_events';
+    const folded = collapsedCats.has(key);
+    const head = h('div', { className: 'channel-cat channel-events-head' });
+    const toggle = h('button', {
+      className: 'channel-cat-toggle',
+      attrs: { type: 'button', 'aria-expanded': folded ? 'false' : 'true', title: (folded ? 'Show' : 'Hide') + ' events' },
+    }, h('span', { className: 'channel-cat-caret' }, icon(folded ? 'chevron-right' : 'chevron-down', 14)), h('span', { className: 'channel-cat-label', text: 'Events' + (events.length ? ' (' + events.length + ')' : '') }));
+    toggle.addEventListener('click', () => { collapsedCats.toggle(key); paintChannels(); });
+    head.append(toggle, iconButton('New event', icon('plus', 16), () => newEventDialog(s), 'channel-cat-add'));
+    channelItems.appendChild(head);
+    if (folded) return;
+    if (events.length === 0) { channelItems.appendChild(h('p', { className: 'dim channel-events-empty', text: 'No upcoming events.' })); return; }
+    for (const ev of events) channelItems.appendChild(eventRow(s, ev));
+  }
+
+  function eventRow(s: Server, ev: ServerEvent): HTMLElement {
+    const now = Date.now();
+    const row = h('div', { className: 'channel-event' + (ev.start <= now ? ' is-live' : ''), attrs: { role: 'group', 'aria-label': ev.title } });
+    row.appendChild(h('div', { className: 'channel-event-when', text: eventWhen(ev.start, now), title: fullDate(ev.start) }));
+    row.appendChild(h('div', { className: 'channel-event-title', text: ev.title, title: ev.description || ev.title }));
+    const who = ev.going.length + ' going' + (ev.maybe.length ? ' · ' + ev.maybe.length + ' maybe' : '');
+    row.appendChild(h('div', { className: 'channel-event-who dim', text: who, title: [ev.going.length ? 'Going: ' + ev.going.join(', ') : '', ev.maybe.length ? 'Maybe: ' + ev.maybe.join(', ') : '', 'Added by ' + ev.by].filter(Boolean).join('\n') }));
+    const answers = h('div', { className: 'channel-event-rsvp' });
+    for (const answer of ['going', 'maybe'] as const) {
+      const on = ev.mine === answer;
+      const b = h('button', { className: 'channel-event-btn' + (on ? ' is-on' : ''), text: answer === 'going' ? 'Going' : 'Maybe', attrs: { type: 'button', 'aria-pressed': on ? 'true' : 'false' } });
+      b.addEventListener('click', () => {
+        rsvpEvent(s.id, ev.id, on ? 'none' : answer).catch((e) => toast('Could not save your answer: ' + describeError(e), 'error'));
+      });
+      answers.appendChild(b);
+    }
+    const mine = ev.by.toLowerCase() === me.toLowerCase();
+    if (mine || s.moderate) {
+      answers.appendChild(iconButton('Cancel event', icon('x', 14), () => modal({
+        title: 'Cancel ' + ev.title + '?', body: 'It disappears for everyone in ' + s.name + '.',
+        actions: [{ label: 'Keep it', kind: 'secondary' }, { label: 'Cancel event', kind: 'danger', onClick: () => { deleteEvent(s.id, ev.id).catch((e) => toast('Could not cancel the event: ' + describeError(e), 'error')); } }],
+      }), 'channel-event-del'));
+    }
+    row.appendChild(answers);
+    return row;
+  }
+
+  function newEventDialog(s: Server): void {
+    const title = h('input', { className: 'input', attrs: { type: 'text', maxlength: '100', placeholder: 'What is happening?', 'aria-label': 'Event title', autocomplete: 'off' } });
+    const when = h('input', { className: 'input', attrs: { type: 'datetime-local', 'aria-label': 'Starts at' } });
+    const about = h('textarea', { className: 'input textarea', attrs: { rows: '3', maxlength: '500', placeholder: 'Details (optional)', 'aria-label': 'Details' } });
+    const err = h('p', { className: 'form-error', attrs: { role: 'alert' }, hidden: true });
+    modal({
+      title: 'New event in ' + s.name,
+      body: h('div', { className: 'group-form event-form' }, title, h('label', { className: 'dim', text: 'Starts' }), when, about, err),
+      actions: [
+        { label: 'Cancel', kind: 'secondary' },
+        {
+          label: 'Add event', kind: 'primary', onClick: () => {
+            const start = parseLocalDateTime(when.value);
+            const problem = validateEvent(title.value, start);
+            err.hidden = !problem;
+            err.textContent = problem || '';
+            if (problem) return false;
+            createEvent(s.id, title.value.trim(), about.value.trim(), start).then(() => toast('Event added', 'success'))
+              .catch((e) => toast('Could not add the event: ' + describeError(e), 'error'));
+            return undefined;
+          },
+        },
+      ],
+    });
+    title.focus();
   }
 
   /** A member's highest role colour in this server, or '' when none. */
@@ -533,7 +645,8 @@ export function messagesView(initialUser?: string): View {
         const nm = userName(m.username, 'member-pane-name');
         tintName(nm, s, m.username);
         const row = h('a', { className: 'member-pane-row' + (m.state === 'offline' ? ' is-off' : ''), attrs: { href: profileRoute(m.username), title: m.username } },
-          h('span', { className: 'member-pane-av' }, userAvatar(m.username, 28), h('span', { className: 'presence-dot member-pane-dot is-' + m.state })), nm);
+          h('span', { className: 'member-pane-av' }, userAvatar(m.username, 28), h('span', { className: 'presence-dot member-pane-dot is-' + m.state })),
+          m.status ? h('span', { className: 'member-pane-namebox' }, nm, h('span', { className: 'member-pane-status dim', text: m.status, title: m.status })) : nm);
         if (m.username.toLowerCase() === s.owner.toLowerCase()) row.appendChild(h('span', { className: 'role-admin-badge member-pane-badge', text: 'owner' }));
         else if (m.admin) row.appendChild(h('span', { className: 'role-admin-badge member-pane-badge', text: 'admin' }));
         else if (m.moderator) row.appendChild(h('span', { className: 'role-admin-badge member-pane-badge is-mod', text: 'mod' }));
@@ -1353,6 +1466,19 @@ export function messagesView(initialUser?: string): View {
     jumpTo(id);
   }
 
+  /** E2: a reply quote takes you to the original and flashes it, loading older history first when it's further back. */
+  async function jumpToReply(id: number): Promise<void> {
+    const conv = current;
+    for (let i = 0; i < 25; i++) {
+      const where = replyTarget(thread.map((m) => m.id), id, hasMore);
+      if (where === 'here') { jumpTo(id); return; }
+      if (where === 'gone') { toast('The original message is no longer in this conversation.', 'info'); return; }
+      await older();
+      if (disposed || conv !== current) return;
+    }
+    jumpTo(id);
+  }
+
   // ---- S2 pins ----
   function openPins(): void {
     const id = current;
@@ -1533,6 +1659,7 @@ export function messagesView(initialUser?: string): View {
     );
     if (m.admin) row.appendChild(h('span', { className: 'member-tag dim', text: 'Owner' }));
     row.appendChild(h('span', { className: 'member-state dim' }, h('span', { className: 'presence-dot is-' + m.state }), presenceLabel(m.state, '')));
+    if (m.status) row.appendChild(h('span', { className: 'member-status dim', text: m.status, title: m.status }));   // E9
     if (admin && m.username.toLowerCase() !== me.toLowerCase()) {
       const rm = button('Remove', { kind: 'ghost', onClick: (event) => {
         event.stopPropagation();
@@ -1904,6 +2031,87 @@ export function messagesView(initialUser?: string): View {
     return row;
   }
 
+  // ---- E5 polls ----
+  /** A poll: one bar per option with its share; click an option to vote, click your pick again to take the vote back. */
+  function pollNode(m: ThreadMessage, poll: Poll): HTMLElement {
+    const percents = pollPercents(poll);
+    const box = h('div', { className: 'msg-poll', attrs: { role: 'group', 'aria-label': 'Poll: ' + poll.question } });
+    box.appendChild(h('div', { className: 'msg-poll-q' }, icon('grid', 16), h('span', { text: poll.question })));
+    poll.options.forEach((opt, i) => {
+      const mine = poll.mine === i;
+      const btn = h('button', {
+        className: 'msg-poll-opt' + (mine ? ' is-mine' : ''),
+        title: opt.voters.length ? opt.voters.join(', ') + (opt.votes > opt.voters.length ? ' and ' + (opt.votes - opt.voters.length) + ' more' : '') : 'No votes yet',
+        attrs: { type: 'button', 'aria-pressed': mine ? 'true' : 'false', 'aria-label': opt.text + ', ' + voteCount(opt.votes) + (mine ? '. Your vote: click to take it back' : '. Vote for this') },
+      });
+      btn.style.setProperty('--pct', percents[i] + '%');
+      btn.append(h('span', { className: 'msg-poll-bar', attrs: { 'aria-hidden': 'true' } }),
+        h('span', { className: 'msg-poll-text' }, mine ? icon('check', 14) : h('span'), h('span', { text: opt.text })),
+        h('span', { className: 'msg-poll-pct dim', text: percents[i] + '%' }));
+      btn.disabled = m.id <= 0;
+      btn.addEventListener('click', () => castVote(m, poll, i));
+      box.appendChild(btn);
+    });
+    box.appendChild(h('div', { className: 'msg-poll-foot dim', text: voteCount(poll.total) + (poll.mine >= 0 ? ' · you voted' : '') }));
+    return box;
+  }
+
+  function setPoll(messageId: number, poll: Poll): void {
+    thread = thread.map((x) => (x.id === messageId ? { ...x, poll } : x));
+    paintThread();
+  }
+
+  function castVote(m: ThreadMessage, poll: Poll, index: number): void {
+    if (!current || m.id <= 0) return;
+    const convKey = pathKey(findEntry(entries, current), current);
+    const option = voteFor(poll, index);
+    void votePoll(convKey, m.id, option).then((next) => { if (next && !disposed) setPoll(m.id, next); })
+      .catch((e) => toast('Could not save your vote: ' + describeError(e), 'error'));
+  }
+
+  /** The "New poll" dialog: a question and 2-10 options. */
+  function newPoll(): void {
+    const conv = current;
+    if (!conv || conv.startsWith('dm:')) return;
+    const question = h('input', { className: 'input', attrs: { type: 'text', maxlength: '200', placeholder: 'Ask a question', 'aria-label': 'Question', autocomplete: 'off' } });
+    const optionsBox = h('div', { className: 'poll-form-options' });
+    const err = h('p', { className: 'form-error', attrs: { role: 'alert' }, hidden: true });
+    const inputs: HTMLInputElement[] = [];
+    const addOption = (): void => {
+      if (inputs.length >= POLL_MAX_OPTIONS) return;
+      const input = h('input', { className: 'input', attrs: { type: 'text', maxlength: '80', placeholder: 'Option ' + (inputs.length + 1), 'aria-label': 'Option ' + (inputs.length + 1), autocomplete: 'off' } });
+      inputs.push(input);
+      optionsBox.appendChild(input);
+      more.disabled = inputs.length >= POLL_MAX_OPTIONS;
+    };
+    const more = button('Add option', { kind: 'ghost', icon: 'plus', onClick: () => { addOption(); inputs[inputs.length - 1]?.focus(); } });
+    addOption(); addOption();
+    modal({
+      title: 'New poll',
+      body: h('div', { className: 'group-form poll-form' }, question, optionsBox, more, err),
+      actions: [
+        { label: 'Cancel', kind: 'secondary' },
+        {
+          label: 'Post poll', kind: 'primary', onClick: () => {
+            const opts = inputs.map((i) => i.value.trim()).filter(Boolean);
+            const problem = validatePoll(question.value, opts);
+            err.hidden = !problem;
+            err.textContent = problem || '';
+            if (problem) return false;
+            void sendPoll(pathKey(findEntry(entries, conv), conv), question.value.trim(), opts, newCid()).then((sent) => {
+              if (disposed) return;
+              if (conv === current) { thread = mergeThread(thread, sent); paintThread({ forceBottom: true }); }
+              entries = applyMessage(entries, sent.convId ? sent : { ...sent, convId: conv }, me, current, true);
+              paintList();
+            }).catch((e) => toast('Could not post the poll: ' + describeError(e), 'error'));
+            return undefined;
+          },
+        },
+      ],
+    });
+    question.focus();
+  }
+
   /** The delivered/seen tick shown at the left gutter of your newest message. */
   function leftTick(seen: boolean): HTMLElement {
     const t = h('span', { className: 'msg-tick-left' + (seen ? ' is-seen' : ''), attrs: { title: seen ? 'Seen' : 'Delivered', 'aria-label': seen ? 'Seen' : 'Delivered' } });
@@ -1930,7 +2138,7 @@ export function messagesView(initialUser?: string): View {
         userName(m.replyTo.from, 'msg-quote-who'), h('span', { className: 'msg-quote-text', text: replySnippet(m.replyTo) }));
       quote.style.setProperty('--qc', fallbackColor(m.replyTo.from));
       const target = m.replyTo.id;
-      quote.addEventListener('click', () => jumpTo(target));
+      quote.addEventListener('click', () => void jumpToReply(target));
       col.appendChild(quote);
     }
     if (row.first) {
@@ -1952,6 +2160,8 @@ export function messagesView(initialUser?: string): View {
       if ((m.editedAt || 0) > 0 && !(editing && editing.id === m.id)) col.appendChild(h('span', { className: 'msg-edited dim', text: '(edited)', title: editedTitle(m.editedAt || 0) }));
       if (pinnedHere) col.appendChild(h('span', { className: 'msg-pinned dim', text: 'pinned', title: 'Pinned in this channel' }));
       if (m.card) col.appendChild(cardNode(m.card));
+      if (m.poll) col.appendChild(pollNode(m, m.poll));
+      if (m.text && !(editing && editing.id === m.id)) for (const link of findHubLinks(m.text)) col.appendChild(hubLinkCard(link));
       const media = mediaNode(m.media || []);
       if (media) col.appendChild(media);
       const reactions = reactionRow(m);
@@ -2201,6 +2411,7 @@ export function messagesView(initialUser?: string): View {
     area.placeholder = chNow ? 'Message #' + chNow.name + (chNow.slowMode ? ' (slow mode: ' + durationLabel(chNow.slowMode) + ')' : '') : isGroup() ? 'Message the group' : 'Write a message';
     if (callDock.firstChild !== voiceRoom) callDock.appendChild(voiceRoom);
     const locked = !!chNow && !!chNow.announce && !serverOfChannel(current)?.moderate;
+    pollBtn.hidden = !(isGroup() || isChannel());   // E5: polls are for groups and channels
     searchPanel.hidden = !searchOpen;
     pane.append(headEl, banner, callDock, searchPanel, threadBox, typingLine, locked ? announceNote : composer);
     paintTyping();
@@ -2523,6 +2734,10 @@ export function messagesView(initialUser?: string): View {
       const id = String(event.convId || '');
       const who = String(event.username || '');
       if (id && who && who.toLowerCase() !== me.toLowerCase()) { typing.ping(id, who); if (id === current) paintTyping(); }
+    } else if (event.type === 'poll') {
+      // E5: live results; the push carries my own pick
+      const poll = normalizePoll(event.poll);
+      if (poll && String(event.convId || '') === current) setPoll(Number(event.messageId) || 0, poll);
     } else if (event.type === 'read-all') {
       entries = entries.map((e) => (e.unread > 0 ? { ...e, unread: 0 } : e));
       paintList();
