@@ -505,9 +505,16 @@ function rememberLastPlayed(item: Item, folder: string): void {
 }
 
 /** "More by <author>": up to six of their other items, each opening its own panel (#L15). */
-function moreBySection(item: Item, others: Item[]): HTMLElement {
+function moreBySection(item: Item, others: Item[], onAuthor?: (author: string) => void): HTMLElement {
   const section = h('section', { className: 'detail-more' });
-  section.appendChild(h('h3', { className: 'detail-h', text: 'More by ' + item.author }));
+  const title = h('h3', { className: 'detail-h', text: 'More by ' + item.author });
+  if (onAuthor) {
+    // the author page (J10): everything by them in the Library, with their numbers on top
+    const all = h('button', { className: 'link-button detail-more-all', attrs: { type: 'button', title: 'Open the author page: everything by ' + item.author }, text: 'See all' });
+    all.addEventListener('click', () => onAuthor(item.author));
+    title.appendChild(all);
+  }
+  section.appendChild(title);
   const row = h('div', { className: 'detail-more-row' });
   for (const other of others) {
     const tile = h('a', { className: 'detail-more-tile', attrs: { href: itemRoute(other), title: other.name } });
@@ -720,7 +727,7 @@ export function buildDetail(item: Item, options: DetailOptions = {}): Detail {
     if (item.kind === 'mods' && item.installed && (item.modId === 'recharge.gun' || item.installed.folder === 'recharge.gun')) main.appendChild(gunSettingsSection());
     // Comments sit on the side (the details column), filling the space beside the tall preview.
     const others = item.author && options.moreByAuthor ? options.moreByAuthor(item) : [];
-    if (others.length > 0) info.appendChild(moreBySection(item, others));
+    if (others.length > 0) info.appendChild(moreBySection(item, others, options.onAuthor));
     if (item.kind !== 'games') info.appendChild(commentsSection(item));
   }
   return { element: root, dispose: () => dispose.forEach((fn) => fn()) };

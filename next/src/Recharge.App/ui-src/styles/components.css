@@ -1154,3 +1154,28 @@ select.status-chip option { color: var(--text); background: var(--surface-1); }
 .home-whatsnew-version { margin: -4px 0 6px; font-size: 15px; }
 .home-featured[hidden] { display: none; }
 .home-featured-tile { max-width: 360px; }
+
+/* Library round 3: tag cloud (J8), author page (J10), compare (J1); Home: your stats (J3), map of the day (J4). */
+.tag-cloud .tag-chip.tag-w1 { font-size: 14px; opacity: 0.8; }
+.tag-cloud .tag-chip.tag-w2 { font-size: 15px; }
+.tag-cloud .tag-chip.tag-w3 { font-size: 17px; color: var(--text); }
+.tag-cloud .tag-chip.tag-w4 { font-size: 19px; color: var(--text); border-color: var(--green); }
+.author-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; flex-basis: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.author-card-name { font-size: 20px; font-weight: 400; color: var(--text); }
+.author-card-facts { font-size: 16px; }
+.author-card .link-button, .detail-more-all { padding: 0; border: 0; background: none; color: var(--green); font: inherit; font-size: 16px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.author-card .link-button:hover, .detail-more-all:hover { color: var(--text); }
+.detail-more-all { margin-left: 10px; vertical-align: middle; }
+.compare { display: flex; flex-direction: column; gap: 10px; min-width: min(560px, 80vw); }
+.compare-table { width: 100%; border-collapse: collapse; font-size: 16px; }
+.compare-table th, .compare-table td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.compare-table thead th { color: var(--text); font-weight: 400; font-size: 18px; }
+.compare-table tbody th { color: var(--text-dim); font-weight: 400; white-space: nowrap; }
+.compare-table tr.is-diff td { color: var(--text); background: color-mix(in srgb, var(--green) 8%, transparent); }
+.compare-table tr.is-same td { color: var(--text-dim); }
+.compare-links { display: flex; gap: 16px; }
+.home-mystats { display: grid; gap: 6px; margin: 0; }
+.home-mystat { display: flex; justify-content: space-between; gap: 10px; padding: 4px 6px; }
+.home-mystat dt { color: var(--text-dim); }
+.home-mystat dd { margin: 0; color: var(--text); }
+.home-daily .btn { margin-top: 8px; }

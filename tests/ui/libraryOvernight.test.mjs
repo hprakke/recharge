@@ -30,12 +30,12 @@ test('L1.2 unreadable or missing storage is an empty list, never a throw', () =>
   assert.deepEqual(toggleInList(['a', 'b'], 'a'), ['b']);
 });
 
-test('L2 recently viewed: newest first, no duplicates, at most 8', () => {
+test('L2 recently viewed: newest first, no duplicates, at most RECENT_MAX (10 since J2)', () => {
   let list = [];
   for (const key of ['a', 'b', 'c', 'a']) list = pushRecent(list, key);
   assert.deepEqual(list, ['a', 'c', 'b']);
   for (let i = 0; i < 12; i += 1) list = pushRecent(list, 'k' + i);
-  assert.equal(list.length, 8);
+  assert.equal(list.length, 10);
   assert.equal(list[0], 'k11');
   const store = memoryStore();
   writeList(store, 'r', list);

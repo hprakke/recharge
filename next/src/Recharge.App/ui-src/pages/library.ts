@@ -24,13 +24,14 @@ import { perfRouteData } from '../perf.js';
 import { matchesElsewhere, matchesStatus, readStatus, statusCounts, STATUS_FILTERS, STATUS_LABEL, tabForKey, type StatusFilter } from '../lib/libraryNav.js';
 import {
   DENSITIES, DENSITY_KEY, FAV_KEY, gridStep, hasTag, LAYOUTS, LAYOUT_KEY, matchesAuthor, moreByAuthor, pickRandom, pushRecent, queuePlan,
-  readChoice, readList, readTabSorts, RECENT_KEY, safeStore, sortForTab, TAB_SORT_KEY, toggleFavourite, topTags, writeList,
+  readChoice, readList, readTabSorts, RECENT_KEY, safeStore, sortForTab, TAB_SORT_KEY, toggleFavourite, writeList,
   type Density, type Layout,
 } from '../lib/libraryNav.js';
 import {
   decodeModpack, encodeModpack, findCollection, HIDDEN_KEY, modpackKeys, neighbourKey, planModpack, PLAYED_KEY, readCollections, readRatings,
   withoutHidden, type Collection,
 } from '../lib/libraryNav.js';
+import { authorProfile, compareRows, selectableKeys, tagCloud, type CloudTag } from '../lib/libraryNav.js';
 import { icon } from '../icons.js';
 import {
   actionsOf, annotate, HUB_BASE, installedItems, offlineNote, itemRoute, KINDS, KIND_LABEL, isEmbeddedMod, matchesQuery, setItemBase, SORTS, sortItems, updatesOf,
@@ -78,7 +79,7 @@ let shownItems: Item[] = [];
 /** Updatable items in the current tab and search, for Update all. */
 let lastUpdatable: Item[] = [];
 let lastFavCount = 0;
-let lastTags: Array<{ tag: string; count: number }> = [];
+let lastTags: CloudTag[] = [];
 let lastSurprise: Item | undefined;
 // Library round 2: collections (C1), played marks and ratings (C2), hidden items (C9), the open panel's item (C10).
 let collections: Collection[] = [];
@@ -461,6 +462,10 @@ function renderQueueBar(): void {
     h('div', { className: 'filter-spacer' }),
     button('Clear', { kind: 'ghost', disabled: queueRunning, onClick: clearQueue }),
   ];
+  // Select all shown (J9) and Compare two (J1).
+  const more = queueRunning ? 0 : selectableKeys(shownItems, itemKey, canQueue, new Set(queue.keys())).length;
+  if (more > 0) nodes.splice(2, 0, button('Select all (+' + more + ')', { kind: 'ghost', title: 'Also select every other item shown that can be installed, updated or removed', onClick: selectAllShown }));
+  if (items.length === 2 && !queueRunning) nodes.push(button('Compare', { kind: 'secondary', title: 'Compare the two selected items side by side', onClick: () => openCompare(items[0], items[1]) }));
   if (plan.remove.length > 0) nodes.push(removeButton(plan.remove));
   if (parts || queueRunning) {
     nodes.push(button(queueRunning ? 'Working…' : parts, {
@@ -778,18 +783,73 @@ function renderSummary(): void {
     }
   }
   // Active author (#L6) and tag (#L13) filters, each removable; otherwise the most used #tags here, one click to filter.
-  if (state.author) summary.appendChild(filterChip('By ' + state.author, () => { state.author = ''; syncRoute(); }));
+  if (state.author) {
+    summary.appendChild(filterChip('By ' + state.author, () => { state.author = ''; syncRoute(); }));
+    summary.appendChild(authorCard(state.author));
+  }
   if (state.tag) summary.appendChild(filterChip('#' + state.tag, () => { state.tag = ''; syncRoute(); }));
   else if (lastTags.length > 0) {
-    const row = h('span', { className: 'tag-chips', attrs: { role: 'group', 'aria-label': 'Tags' } });
+    const row = h('span', { className: 'tag-chips tag-cloud', attrs: { role: 'group', 'aria-label': 'Tags' } });
     row.appendChild(h('span', { className: 'tag-chips-label', text: 'Tags' }));
     for (const entry of lastTags) {
-      const chip = h('button', { className: 'tag-chip', text: '#' + entry.tag, attrs: { type: 'button', title: entry.count + (entry.count === 1 ? ' item' : ' items') } });
+      const chip = h('button', { className: 'tag-chip tag-w' + entry.weight, text: '#' + entry.tag, attrs: { type: 'button', title: entry.count + (entry.count === 1 ? ' item' : ' items') } });
       chip.addEventListener('click', () => { state.tag = entry.tag; syncRoute(); });
       row.appendChild(chip);
     }
     summary.appendChild(row);
   }
+}
+
+/** The author page (J10): who they are in numbers, above their items (the list is filtered to them). */
+function authorCard(author: string): HTMLElement {
+  const profile = authorProfile(modeItems(KINDS), author);
+  const card = h('div', { className: 'author-card', attrs: { role: 'note', 'aria-label': 'About ' + profile.author } });
+  card.appendChild(h('strong', { className: 'author-card-name', text: profile.author }));
+  const kinds = profile.byKind.map((entry) => entry.count + ' ' + KIND_LABEL[entry.kind].toLowerCase() + (entry.count === 1 ? '' : 's')).join(', ');
+  const parts = [
+    profile.total + (profile.total === 1 ? ' item' : ' items') + (kinds ? ': ' + kinds : ''),
+    profile.installed ? profile.installed + ' installed' : '',
+    profile.first ? (profile.first === profile.latest ? 'uploaded ' + profile.first : 'uploading since ' + profile.first + ', latest ' + profile.latest) : '',
+  ].filter(Boolean);
+  card.appendChild(h('span', { className: 'author-card-facts dim', text: parts.join(' · ') }));
+  if (state.kind !== 'all') {
+    const all = h('button', { className: 'link-button', attrs: { type: 'button' }, text: 'Show all their kinds' });
+    all.addEventListener('click', () => chooseKind('all'));
+    card.appendChild(all);
+  }
+  return card;
+}
+
+/** Compare two selected items side by side (J1); rows that differ are marked. */
+function openCompare(a: Item, b: Item): void {
+  const table = h('table', { className: 'compare-table' });
+  table.appendChild(h('thead', {}, h('tr', {}, h('th', { text: '' }), h('th', { text: a.name }), h('th', { text: b.name }))));
+  const body = h('tbody');
+  for (const row of compareRows(a, b)) {
+    body.appendChild(h('tr', { className: row.same ? 'is-same' : 'is-diff' },
+      h('th', { text: row.label, attrs: { scope: 'row' } }), h('td', { text: row.a }), h('td', { text: row.b })));
+  }
+  table.appendChild(body);
+  const links = h('div', { className: 'compare-links' });
+  for (const item of [a, b]) links.appendChild(h('a', { className: 'link-btn', attrs: { href: itemRoute(item) }, text: 'Open ' + item.name }));
+  let dialog: HTMLElement | null = null;
+  // opening one closes the dialog its own way
+  links.addEventListener('click', () => (dialog?.querySelector('.modal-actions .btn') as HTMLElement | null)?.click());
+  dialog = modal({ title: 'Compare', body: h('div', { className: 'compare' }, table, links), actions: [{ label: 'Close' }] });
+}
+
+/** Select every shown item that can be selected (J9), for bulk install, update or remove. */
+function selectAllShown(): void {
+  if (queueRunning) return;
+  for (const key of selectableKeys(shownItems, itemKey, canQueue, new Set(queue.keys()))) {
+    const item = shownItems.find((entry) => itemKey(entry) === key);
+    if (!item) continue;
+    queue.set(key, item);
+    queueState.delete(key);
+    const cell = findCell(key);
+    if (cell) setCellSelected(cell, item.name, true);
+  }
+  renderQueueBar();
 }
 
 /** One merged Browse view holds installed, updatable and browsable items together. */
@@ -824,7 +884,7 @@ function render(): void {
   let items = modeItems().filter((item) => state.show === 'all' || item.kind === state.show);
   if (state.q) items = items.filter((item) => matchesQuery(item, state.q));
   if (state.author) items = items.filter((item) => matchesAuthor(item, state.author));
-  lastTags = state.tag ? [] : topTags(items, 8);
+  lastTags = state.tag ? [] : tagCloud(items, 24); // the tag cloud (J8)
   if (state.tag) items = items.filter((item) => hasTag(item, state.tag));
   const inCollection = findCollection(collections, state.col);
   if (state.col) items = items.filter((item) => !!inCollection && inCollection.keys.includes(itemKey(item)));
