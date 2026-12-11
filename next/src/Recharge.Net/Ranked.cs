@@ -80,6 +80,9 @@ namespace Recharge.Net
 
         public static double Expected(int a, int b) => 1.0 / (1.0 + Math.Pow(10, (b - a) / 400.0));
 
+        /// <summary>How much a match counts: the first <see cref="PlacementMatches"/> (placement) weigh double.</summary>
+        public static int Weight(int matchesPlayed) => matchesPlayed < PlacementMatches ? 2 : 1;
+
         /// <param name="placements">1 = winner; equal numbers are a tie.</param>
         /// <param name="matches">matches already played by each player (placement matches count double).</param>
         /// <param name="streaks">current win streak of each player, or null.</param>
@@ -98,7 +101,7 @@ namespace Recharge.Net
                     actual += placements[i] < placements[j] ? 1 : placements[i] == placements[j] ? 0.5 : 0;
                     expected += Expected(ratings[i], ratings[j]);
                 }
-                double k = K * (matches[i] < PlacementMatches ? 2 : 1);
+                double k = K * Weight(matches[i]);
                 double delta = k * (actual - expected) / (n - 1) * Math.Sqrt(n - 1);
                 if (placements[i] == 1 && streaks != null && streaks[i] > 0) delta += Math.Min(3, streaks[i]) * 2;
                 int rounded = (int)Math.Round(delta, MidpointRounding.AwayFromZero);
@@ -128,7 +131,95 @@ namespace Recharge.Net
         public int Wins;
         public int Streak;
         public int Peak = RankMath.StartRating;
+        public long LastPlayed;   // unix seconds of the last ranked match; 0 = never
+        public int DecayWeeks;    // inactivity weeks already charged since LastPlayed (keeps decay idempotent)
         public Rank Rank => RankLadder.Of(Rating, Matches);
+    }
+
+    /// <summary>
+    /// Seasons: one per calendar quarter (UTC). When a new season starts every rating is pulled halfway towards the
+    /// middle of the ladder and placement matches start again (so they weigh double again); peak, wins and streak reset.
+    /// Several missed seasons apply the pull once per season.
+    /// </summary>
+    public static class RankSeason
+    {
+        public const int Middle = 1200;          // Gold's floor: the centre of the ladder
+        public const double Keep = 0.5;          // the share of the distance from the middle a reset keeps
+        public const int FirstYear = 2026;
+
+        /// <summary>Season number for a time: 1 = the first quarter of <see cref="FirstYear"/>.</summary>
+        public static int Of(DateTimeOffset t)
+        {
+            var u = t.ToUniversalTime();
+            return Math.Max(1, (u.Year - FirstYear) * 4 + (u.Month - 1) / 3 + 1);
+        }
+
+        public static int Of(long unixSeconds) => Of(DateTimeOffset.FromUnixTimeSeconds(unixSeconds));
+
+        /// <summary>Season label, e.g. "Season 4 (2026 Q4)".</summary>
+        public static string Label(int season)
+        {
+            int year = FirstYear + (season - 1) / 4, q = (season - 1) % 4 + 1;
+            return "Season " + season + " (" + year + " Q" + q + ")";
+        }
+
+        /// <summary>A rating after one soft reset.</summary>
+        public static int SoftReset(int rating) => (int)Math.Round(Middle + (rating - Middle) * Keep, MidpointRounding.AwayFromZero);
+
+        /// <summary>Applies the resets for the seasons from <paramref name="from"/> up to <paramref name="to"/>; false when none.</summary>
+        public static bool Apply(ModeRecord r, int from, int to)
+        {
+            if (to <= from || r.Matches == 0) return false; // same season, or never played: nothing to reset
+            for (int s = from; s < to && s < from + 8; s++) r.Rating = SoftReset(r.Rating); // past 8 it's the middle anyway
+            r.Matches = 0;
+            r.Wins = 0;
+            r.Streak = 0;
+            r.Peak = r.Rating;
+            r.DecayWeeks = 0;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Rank decay: high ranks that sit idle lose rating. After <see cref="GraceDays"/> days without a ranked match in a
+    /// mode, each started week past that costs <see cref="PerWeek"/> rating, never below <see cref="Floor"/> (Diamond's
+    /// floor: lower ranks never decay). Placement records don't decay. Playing a match stops it.
+    /// </summary>
+    public static class RankDecay
+    {
+        public const int GraceDays = 14;
+        public const int PerWeek = 25;
+        public const int Floor = 1600;
+
+        /// <summary>Decay steps due: one on the day the grace ends, then one per further full week.</summary>
+        public static int WeeksDue(long lastPlayed, long now)
+        {
+            if (lastPlayed <= 0 || now <= lastPlayed) return 0;
+            long idleDays = (now - lastPlayed) / 86400;
+            return idleDays < GraceDays ? 0 : (int)Math.Min(10000, (idleDays - GraceDays) / 7 + 1);
+        }
+
+        /// <summary>Days until the next decay step, or -1 when the record can't decay (low rank, placements, never played).</summary>
+        public static int DaysUntilNext(ModeRecord r, long now)
+        {
+            if (r.LastPlayed <= 0 || r.Rating <= Floor || r.Matches < RankMath.PlacementMatches) return -1;
+            long idleDays = Math.Max(0, (now - r.LastPlayed) / 86400);
+            if (idleDays < GraceDays) return (int)(GraceDays - idleDays);
+            return (int)(7 - (idleDays - GraceDays) % 7);
+        }
+
+        /// <summary>Charges the steps not yet charged; returns the rating lost (0 if none).</summary>
+        public static int Apply(ModeRecord r, long now)
+        {
+            int due = WeeksDue(r.LastPlayed, now);
+            if (due <= r.DecayWeeks) return 0;
+            int weeks = due - r.DecayWeeks;
+            r.DecayWeeks = due;
+            if (r.Matches < RankMath.PlacementMatches || r.Rating <= Floor) return 0;
+            int lost = Math.Min(r.Rating - Floor, weeks * PerWeek);
+            r.Rating -= lost;
+            return lost;
+        }
     }
 
     /// <summary>Your ranked state: a record per mode, recent history, and the options. Stored as JSON on this machine.</summary>
@@ -141,6 +232,33 @@ namespace Recharge.Net
         public bool Animations = true;      // the post-round rank animation
         public bool ShowRatingNumbers = true;
         public RankedMode Featured = RankedMode.BattleRoyale; // the mode whose rank you show to others
+        public int Season;                  // the season these records belong to; 0 = not stamped yet (a fresh or old file)
+
+        /// <summary>
+        /// Brings the records up to date for <paramref name="now"/> (unix seconds): the season's soft reset (once per new
+        /// season) and inactivity decay. Returns a note per change, for the log; empty when nothing changed. Idempotent.
+        /// </summary>
+        public List<string> Maintain(long now)
+        {
+            var notes = new List<string>();
+            int season = RankSeason.Of(now);
+            if (Season == 0) Season = season;
+            else if (season > Season)
+            {
+                foreach (var kv in Modes)
+                {
+                    int before = kv.Value.Rating;
+                    if (RankSeason.Apply(kv.Value, Season, season)) notes.Add(kv.Key + ": new season, " + before + " -> " + kv.Value.Rating);
+                }
+                Season = season;
+            }
+            foreach (var kv in Modes)
+            {
+                int lost = RankDecay.Apply(kv.Value, now);
+                if (lost > 0) notes.Add(kv.Key + ": inactive, -" + lost);
+            }
+            return notes;
+        }
 
         public ModeRecord Get(RankedMode mode)
         {
@@ -154,6 +272,9 @@ namespace Recharge.Net
             var r = Get(mode);
             r.Rating = Math.Max(0, r.Rating + delta);
             r.Matches++;
+            r.LastPlayed = now;
+            r.DecayWeeks = 0;
+            if (Season == 0) Season = RankSeason.Of(now);
             if (place == 1) { r.Wins++; r.Streak++; } else r.Streak = 0;
             if (r.Matches >= RankMath.PlacementMatches) r.Peak = Math.Max(r.Peak, r.Rating);
             var m = new RankedMatch { Time = now, Mode = mode, Place = place, Of = of, Delta = delta, RatingAfter = r.Rating };
@@ -171,6 +292,7 @@ namespace Recharge.Net
                 {
                     ["rating"] = J.N(kv.Value.Rating), ["matches"] = J.N(kv.Value.Matches), ["wins"] = J.N(kv.Value.Wins),
                     ["streak"] = J.N(kv.Value.Streak), ["peak"] = J.N(kv.Value.Peak),
+                    ["last"] = JsonNumber.From(kv.Value.LastPlayed), ["decayWeeks"] = J.N(kv.Value.DecayWeeks),
                 };
             o["modes"] = modes;
             var hist = new JsonArray();
@@ -185,6 +307,7 @@ namespace Recharge.Net
             o["animations"] = J.B(Animations);
             o["showNumbers"] = J.B(ShowRatingNumbers);
             o["featured"] = J.S(Featured.ToString());
+            o["season"] = J.N(Season);
             return o;
         }
 
@@ -203,6 +326,8 @@ namespace Recharge.Net
                         rec.Wins = Math.Max(0, J.Int(r, "wins"));
                         rec.Streak = Math.Max(0, J.Int(r, "streak"));
                         rec.Peak = Math.Max(rec.Rating, J.Int(r, "peak", rec.Rating));
+                        rec.LastPlayed = Math.Max(0, (long)J.Num(r, "last"));
+                        rec.DecayWeeks = Math.Max(0, J.Int(r, "decayWeeks"));
                     }
             if (o.TryGetValue("history", out var hn) && hn is JsonArray hist)
                 foreach (var e in hist.OfType<JsonObject>().Take(HistoryCap))
@@ -216,6 +341,7 @@ namespace Recharge.Net
             p.Animations = J.Bool(o, "animations", true);
             p.ShowRatingNumbers = J.Bool(o, "showNumbers", true);
             if (Enum.TryParse<RankedMode>(J.Str(o, "featured"), out var f)) p.Featured = f;
+            p.Season = Math.Max(0, J.Int(o, "season"));
             return p;
         }
     }

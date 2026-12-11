@@ -242,7 +242,10 @@ internal class HostPanelController : MonoBehaviour
 			Mode.Normal => Mode.Coop,
 			Mode.Coop => Mode.HideAndSeek,
 			Mode.HideAndSeek => Mode.Tag,
-			Mode.Tag => Mode.BattleRoyale,
+			Mode.Tag => Mode.Infection,
+			Mode.Infection => Mode.BattleRoyale,
+			Mode.BattleRoyale => Mode.KingOfTheHill,
+			Mode.KingOfTheHill => Mode.Race,
 			_ => Mode.Normal,
 		};
 		_selectedSaveName = null;
@@ -508,8 +511,7 @@ internal class HostPanelController : MonoBehaviour
 		if (_modeButton != null)
 		{
 			_modeButton.interactable = canConfigure;
-			var modeLabel = _mode == Mode.Coop ? "Co-op" : _mode == Mode.HideAndSeek ? "Hide & Seek" : _mode == Mode.Tag ? "Tag" : _mode == Mode.BattleRoyale ? "Battle Royale" : "Normal";
-			SetButtonText(_modeButton.gameObject, "Mode:\n" + modeLabel);
+			SetButtonText(_modeButton.gameObject, "Mode:\n" + ModeLabel(_mode));
 		}
 		if (_rankedButton != null)
 		{
@@ -568,11 +570,17 @@ internal class HostPanelController : MonoBehaviour
 				bool selfReady = _readyStates.TryGetValue(mgr.LocalPlayerId, out var sr) && sr;
 				var mine = RankedService.LocalBadgeMarkup();
 				lines.Add(MpNetworkManager.SanitizeForRichText(MpNetworkManager.GetDisplayName()) + ": " + (selfReady ? "Ready" : "Waiting") + (mine != null ? "   " + mine : ""));
+				double now = Time.realtimeSinceStartupAsDouble;
 				foreach (var p in mgr.LastSnapshotPlayers)
 				{
 					bool ready = _readyStates.TryGetValue(p.id, out var rr) && rr;
 					var badge = RankedService.BadgeMarkup(p.id);
-					lines.Add(MpNetworkManager.SanitizeForRichText(p.name ?? ("Player " + p.id)) + ": " + (ready ? "Ready" : "Waiting") + (badge != null ? "   " + badge : ""));
+					// Ping column (I6) and, for late joiners, their place in the spectator queue (D8).
+					var ms = MpExtras.Pings.Ms(p.id, now);
+					int inLine = _spectators.PositionOf(p.id);
+					string state = inLine > 0 ? "Spectating, #" + inLine + " in line" : ready ? "Ready" : "Waiting";
+					lines.Add(MpNetworkManager.SanitizeForRichText(p.name ?? ("Player " + p.id)) + ": " + state + (badge != null ? "   " + badge : "")
+						+ "   <color=" + Recharge.Net.PingTracker.Color(ms) + ">" + Recharge.Net.PingTracker.Label(ms) + "</color>");
 				}
 			}
 			UpdateRoster(lines);
@@ -613,9 +621,24 @@ internal class HostPanelController : MonoBehaviour
 			: new Color(1f, 1f, 1f, 0.8f));
 	}
 
-	private enum Mode { Normal, Coop, HideAndSeek, Tag, BattleRoyale }
-	// Hide & Seek and Tag share the chase manager, the seeker pick and the round timings (#37).
-	private bool IsChaseMode => _mode == Mode.HideAndSeek || _mode == Mode.Tag;
+	private enum Mode { Normal, Coop, HideAndSeek, Tag, BattleRoyale, Infection, KingOfTheHill, Race }
+	// Hide & Seek, Tag and Infection share the chase manager, the seeker pick and the round timings (#37).
+	private bool IsChaseMode => _mode == Mode.HideAndSeek || _mode == Mode.Tag || _mode == Mode.Infection;
+	private static string ModeLabel(Mode m) => m switch
+	{
+		Mode.Coop => "Co-op",
+		Mode.HideAndSeek => "Hide & Seek",
+		Mode.Tag => "Tag",
+		Mode.Infection => "Infection",
+		Mode.BattleRoyale => "Battle Royale",
+		Mode.KingOfTheHill => "King of the Hill",
+		Mode.Race => "Race",
+		_ => "Normal",
+	};
+	private readonly KothMode _koth = new KothMode();
+	private readonly RaceMode _race = new RaceMode();
+	private bool _pendingKothStart, _pendingRaceStart;
+	private const float InfectionCountdownSeconds = 5f;
 	private readonly CoopManager _coop = new CoopManager();
 	private readonly HideSeekManager _hideSeek = new HideSeekManager();
 	private readonly NormalMode _normal = new NormalMode();
@@ -715,6 +738,8 @@ internal class HostPanelController : MonoBehaviour
 				if (_mode == Mode.Coop && _localMovement != null) _coop.RefreshSceneReferences(_localMovement);
 				if (IsChaseMode && _localMovement != null) _hideSeek.RefreshLocalMovement(_localMovement);
 				if (_mode == Mode.BattleRoyale && _localMovement != null) _br.RefreshLocalMovement(_localMovement);
+				if (_mode == Mode.KingOfTheHill && _localMovement != null) _koth.RefreshLocalMovement(_localMovement);
+				if (_mode == Mode.Race && _localMovement != null) _race.RefreshLocalMovement(_localMovement);
 				if (_mode != Mode.Coop && _localMovement != null && _lastAppliedAbilities != null)
 					_normal.Apply(_localMovement, _lastAppliedAbilities);
 				if (_roundActive && _localMovement != null) TeleportLocalPlayerToStartSpawn();
@@ -739,6 +764,8 @@ internal class HostPanelController : MonoBehaviour
 		}
 
 		if (!mgr.InLobby) { EndRoundLocally("left the lobby"); return; }
+		TrackSpectators(mgr);
+		TickVote(mgr);
 
 		if (!_roundActive)
 		{
@@ -781,6 +808,16 @@ internal class HostPanelController : MonoBehaviour
 			_br.Tick(Time.unscaledDeltaTime, mgr.SendGameMessage);
 			if (_br.Over) ScoreRound(_br.Placements());
 		}
+		else if (_mode == Mode.KingOfTheHill && _koth.Active)
+		{
+			_koth.Tick(Time.unscaledDeltaTime, mgr.SendGameMessage);
+			if (_koth.Over) ScoreRound(_koth.Placements());
+		}
+		else if (_mode == Mode.Race && _race.Active)
+		{
+			_race.Tick(Time.unscaledDeltaTime, mgr.SendGameMessage);
+			if (_race.Over) ScoreRound(_race.Placements());
+		}
 	}
 
 	private void ScoreRound(Dictionary<int, int> placements)
@@ -810,7 +847,7 @@ internal class HostPanelController : MonoBehaviour
 			_lastAppliedRoundFrom = from;
 
 			var modeStr = (string)payload["mode"];
-			_mode = modeStr == "coop" ? Mode.Coop : modeStr == "hideseek" ? Mode.HideAndSeek : modeStr == "tag" ? Mode.Tag : modeStr == "br" ? Mode.BattleRoyale : Mode.Normal;
+			_mode = ModeFromWire(modeStr);
 			if (IsChaseMode)
 			{
 				_roundSeekerId = payload["seekerId"]?.Value<int>() ?? -1;
@@ -835,10 +872,16 @@ internal class HostPanelController : MonoBehaviour
 			_pendingAbilities = _mode != Mode.Coop ? payload["abilities"] as JObject : null;
 			_lastAppliedAbilities = _pendingAbilities;
 			_pendingModeStart = _mode == Mode.Coop;
-			_pendingHideSeekStart = IsChaseMode;
-			_pendingBrStart = _mode == Mode.BattleRoyale;
 			_roundPlayers = (payload["players"] as JArray)?.Select(t => t.Value<int>()).ToList() ?? new List<int>();
-			_roundRanked = payload["ranked"]?.Value<bool>() == true && RankedModeOf(_mode) != null;
+			// Left out of a full round (D8): watch this one; the host's queue puts us in the next.
+			int me = MpNetworkManager.Instance?.LocalPlayerId ?? -1;
+			_spectating = UsesRoster(_mode) && _roundPlayers.Count > 0 && !_roundPlayers.Contains(me);
+			if (_spectating) MpNetworkManager.Instance?.ChatLines.Add("[DOTnet] The round is full: you're spectating, and first in line for the next one.");
+			_pendingHideSeekStart = IsChaseMode && !_spectating;
+			_pendingBrStart = _mode == Mode.BattleRoyale && !_spectating;
+			_pendingKothStart = _mode == Mode.KingOfTheHill && !_spectating;
+			_pendingRaceStart = _mode == Mode.Race && !_spectating;
+			_roundRanked = payload["ranked"]?.Value<bool>() == true && RankedModeOf(_mode) != null && !_spectating;
 			_roundScored = false;
 			if (_roundRanked) RankedService.BeginRound(RankedModeOf(_mode).Value, mgrSend);
 			else RankedService.EndRound();
@@ -871,6 +914,18 @@ internal class HostPanelController : MonoBehaviour
 		else if (kind == "br_shot" || kind == "br_hit" || kind == "br_dead")
 		{
 			_br.OnMessage(from, payload, mgrSend);
+		}
+		else if (kind == "koth")
+		{
+			_koth.OnMessage(from, payload);
+		}
+		else if (kind == "race_cp")
+		{
+			_race.OnMessage(from, payload);
+		}
+		else if (kind == "mv_open" || kind == "mv_cast" || kind == "mv_result" || kind == "teams")
+		{
+			OnLobbyToolMessage(from, kind, payload);
 		}
 		else if (kind == "rk")
 		{
@@ -950,10 +1005,40 @@ internal class HostPanelController : MonoBehaviour
 			{
 				var mgrInst = MpNetworkManager.Instance;
 				_hideSeek.Begin(mgrInst.LocalPlayerId, _localMovement, _roundSeekerId,
-					_mode == Mode.Tag ? TagCountdownSeconds : _roundHideSeconds, _roundSeekSeconds, tag: _mode == Mode.Tag);
+					_mode == Mode.Tag ? TagCountdownSeconds : _mode == Mode.Infection ? InfectionCountdownSeconds : _roundHideSeconds,
+					_roundSeekSeconds, tag: _mode == Mode.Tag, infection: _mode == Mode.Infection, players: RoundOthers(mgrInst));
 			}
 			catch (System.Exception e) { Debug.LogError("[HostPanel] HideSeek.Begin failed: " + e); }
 		}
+		if (_pendingKothStart)
+		{
+			_pendingKothStart = false;
+			try
+			{
+				var mgrInst = MpNetworkManager.Instance;
+				double hx = _roundSpawnX, hy = _roundSpawnY;
+				if (!_hasRoundSpawn) MpOrigin.ToWorld(_localMovement.transform.position, out hx, out hy);
+				_koth.Begin(mgrInst.LocalPlayerId, mgrInst.IsHost, _localMovement, RoundOthers(mgrInst), hx, hy);
+			}
+			catch (System.Exception e) { Debug.LogError("[HostPanel] Koth.Begin failed: " + e); }
+		}
+		if (_pendingRaceStart)
+		{
+			_pendingRaceStart = false;
+			try
+			{
+				var mgrInst = MpNetworkManager.Instance;
+				_race.Begin(mgrInst.LocalPlayerId, _localMovement, RoundOthers(mgrInst));
+			}
+			catch (System.Exception e) { Debug.LogError("[HostPanel] Race.Begin failed: " + e); }
+		}
+	}
+
+	// The round's other players: the start message's list, or (an older host) whoever is in the snapshot.
+	private List<int> RoundOthers(MpNetworkManager mgrInst)
+	{
+		var others = _roundPlayers.Where(id => id != mgrInst.LocalPlayerId).ToList();
+		return others.Count > 0 ? others : mgrInst.LastSnapshotPlayers.Select(p => p.id).ToList();
 	}
 
 	private void EndRoundLocally(string reason)
@@ -973,6 +1058,10 @@ internal class HostPanelController : MonoBehaviour
 		_pendingHideSeekStart = false;
 		_br.End();
 		_pendingBrStart = false;
+		_koth.End();
+		_race.End();
+		_pendingKothStart = _pendingRaceStart = false;
+		_spectating = false;
 		_roundRanked = false;
 		RankedService.EndRound();
 	}
@@ -1141,9 +1230,6 @@ internal class HostPanelController : MonoBehaviour
 		if (_localMovement != null) { MpOrigin.ToWorld(_localMovement.transform.position, out _roundSpawnX, out _roundSpawnY); _hasRoundSpawn = true; }
 		else _hasRoundSpawn = false;
 
-		var others = mgr.LastSnapshotPlayers.Select(p => p.id).ToList();
-		var everyone = new List<int>(others) { mgr.LocalPlayerId };
-
 		string mapHubId = null, mapName = null;
 		if (_selectedMapIndex >= 0 && _selectedMapIndex < _hostableMaps.Count)
 		{
@@ -1174,6 +1260,8 @@ internal class HostPanelController : MonoBehaviour
 
 		var abilities = new JObject();
 		foreach (var kv in _abilityEnabled) abilities[kv.Key] = kv.Value;
+
+		var everyone = PickRoundPlayers(mgr);
 
 		// Past any round this client already applied (as a joiner, or before a host change), or its own start
 		// would be dropped as a repeat by OnGameMessage and the host would sit the round out.
@@ -1249,6 +1337,156 @@ internal class HostPanelController : MonoBehaviour
 		mgr.SendGameMessage(resend);
 	}
 
-	private static string ModeWire(Mode mode) => mode == Mode.Coop ? "coop" : mode == Mode.HideAndSeek ? "hideseek" : mode == Mode.Tag ? "tag" : mode == Mode.BattleRoyale ? "br" : "normal";
+	// ---- spectator queue (D8) -----------------------------------------------------------------------------------
+	// Modes with a fixed roster (their rules count the players from the start message) keep late joiners out of the
+	// round in progress: they spectate and queue for the next one, in Recharge.Net's SpectatorQueue order. The cap
+	// matters only for those modes; Normal, Co-op, Hide & Seek and Tag still let a late joiner straight in.
+	private const int MaxRoundPlayers = 16;
+	private readonly Recharge.Net.SpectatorQueue _spectators = new Recharge.Net.SpectatorQueue();
+	private bool _spectating;
+
+	private static bool UsesRoster(Mode m) => m == Mode.BattleRoyale || m == Mode.KingOfTheHill || m == Mode.Race || m == Mode.Infection;
+
+	/// <summary>Host, every frame: queue whoever arrived during a roster round, drop whoever left.</summary>
+	private void TrackSpectators(MpNetworkManager mgr)
+	{
+		if (!mgr.IsHost) return;
+		var present = new HashSet<int>(mgr.LastSnapshotPlayers.Select(p => p.id));
+		foreach (var id in _spectators.Order()) if (!present.Contains(id)) _spectators.Remove(id);
+		if (_roundActive && UsesRoster(_mode) && _roundPlayers.Count > 0)
+			foreach (var id in present) if (!_roundPlayers.Contains(id)) _spectators.Enqueue(id);
+	}
+
+	/// <summary>Host: the next round's players: the host, then the queue first, then the rest, up to the cap.</summary>
+	private List<int> PickRoundPlayers(MpNetworkManager mgr)
+	{
+		var present = mgr.LastSnapshotPlayers.Select(p => p.id).ToList();
+		var everyone = new List<int> { mgr.LocalPlayerId };
+		if (!UsesRoster(_mode)) { everyone.InsertRange(0, present); _spectators.Take(int.MaxValue); return everyone; }
+		var regulars = present.Where(id => !_spectators.Contains(id)).ToList();
+		int room = MaxRoundPlayers - 1;
+		var queued = _spectators.Take(Mathf.Min(room, _spectators.Count));
+		everyone.AddRange(queued);
+		room -= queued.Count;
+		everyone.AddRange(regulars.Take(room));
+		foreach (var id in regulars.Skip(room)) _spectators.Enqueue(id); // over the cap: they sit this one out
+		return everyone;
+	}
+
+	// ---- lobby tools: map vote (D6) and team balance (D7) ---------------------------------------------------------
+	// Chat commands, so they need no room in the panel: the host types /vote to open a vote between up to three maps
+	// and everyone answers /vote 1..3; /teams posts a rating-balanced two-team split. Results show as chat lines.
+	private const float VoteSeconds = 20f;
+	private Recharge.Net.MapVote _vote;
+	private List<int> _voteMapIndices;   // the map picker index of each option (-1 current, -2 base, -3 B-side, >= 0 hub maps)
+	private float _voteEndsAt;
+	private int _voteId;
+
+	/// <summary>Called by the chat box for text starting with "/"; true when it was one of ours (then it isn't sent as chat).</summary>
+	public bool TryChatCommand(string text)
+	{
+		var mgr = MpNetworkManager.Instance;
+		if (mgr == null || !mgr.InLobby) return false;
+		var parts = text.Trim().Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries);
+		if (parts.Length == 0) return false;
+		switch (parts[0].ToLowerInvariant())
+		{
+			case "/vote":
+				if (parts.Length > 1 && int.TryParse(parts[1], out var n)) { SendAndApply(mgr, new JObject { ["k"] = "mv_cast", ["n"] = n - 1, ["id"] = _voteId }); return true; }
+				if (!mgr.IsHost) { mgr.ChatLines.Add("[DOTnet] Only the host can open a map vote. Vote with /vote 1, /vote 2 ..."); return true; }
+				OpenVote(mgr);
+				return true;
+			case "/teams":
+				if (!mgr.IsHost) { mgr.ChatLines.Add("[DOTnet] Only the host can split teams."); return true; }
+				PostTeams(mgr);
+				return true;
+		}
+		return false;
+	}
+
+	private void OpenVote(MpNetworkManager mgr)
+	{
+		if (_roundActive) { mgr.ChatLines.Add("[DOTnet] Vote after the round."); return; }
+		var picks = new List<int>();
+		if (_selectedMapIndex != -1) picks.Add(_selectedMapIndex);
+		var hub = Enumerable.Range(0, _hostableMaps.Count).Where(i => !_hostableMaps[i].LocalOnly && i != _selectedMapIndex).ToList();
+		var rng = new System.Random(_sentRoundId * 7919 + _voteId);
+		while (picks.Count < 3 && hub.Count > 0) { int k = rng.Next(hub.Count); picks.Add(hub[k]); hub.RemoveAt(k); }
+		foreach (var fallback in new[] { -2, -3 }) if (picks.Count < 3 && !picks.Contains(fallback)) picks.Add(fallback);
+		var labels = picks.Select(MapLabel).ToList();
+		SendAndApply(mgr, new JObject { ["k"] = "mv_open", ["id"] = _voteId + 1, ["options"] = new JArray(labels), ["seconds"] = VoteSeconds });
+		_voteMapIndices = picks;
+	}
+
+	private string MapLabel(int index) => index >= 0 && index < _hostableMaps.Count ? _hostableMaps[index].Name : index == -2 ? "Base Game" : index == -3 ? "B-Side" : "Current Map";
+
+	private void PostTeams(MpNetworkManager mgr)
+	{
+		var ratings = new Dictionary<int, int> { [mgr.LocalPlayerId] = RankedService.KnownRating(mgr.LocalPlayerId, mgr.LocalPlayerId) ?? Recharge.Net.RankMath.StartRating };
+		foreach (var p in mgr.LastSnapshotPlayers) ratings[p.id] = RankedService.KnownRating(p.id, mgr.LocalPlayerId) ?? Recharge.Net.RankMath.StartRating;
+		var teams = Recharge.Net.TeamBalancer.Split(ratings);
+		var msg = new JObject { ["k"] = "teams", ["a"] = new JArray(teams[0]), ["b"] = new JArray(teams[1]), ["gap"] = Recharge.Net.TeamBalancer.Gap(ratings, teams) };
+		SendAndApply(mgr, msg);
+	}
+
+	private void OnLobbyToolMessage(int from, string kind, JObject payload)
+	{
+		var mgr = MpNetworkManager.Instance;
+		if (mgr == null) return;
+		string Name(int id) => id == mgr.LocalPlayerId ? MpNetworkManager.SanitizeForRichText(MpNetworkManager.GetDisplayName())
+			: MpNetworkManager.SanitizeForRichText(mgr.LastSnapshotPlayers.FirstOrDefault(p => p.id == id)?.name ?? ("Player " + id));
+		switch (kind)
+		{
+			case "mv_open":
+			{
+				var options = (payload["options"] as JArray)?.Select(t => MpNetworkManager.SanitizeForRichText((string)t ?? "?")).Take(5).ToList();
+				if (options == null || options.Count == 0) return;
+				_voteId = payload["id"]?.Value<int>() ?? _voteId + 1;
+				_vote = new Recharge.Net.MapVote(options);
+				_voteEndsAt = Time.unscaledTime + Mathf.Clamp(payload["seconds"]?.Value<float>() ?? VoteSeconds, 5f, 60f);
+				mgr.ChatLines.Add("[Vote] " + string.Join("   ", options.Select((o, i) => (i + 1) + ") " + o)) + "   - type /vote 1.." + options.Count);
+				break;
+			}
+			case "mv_cast":
+				if (_vote == null || (payload["id"]?.Value<int>() ?? -1) != _voteId) return;
+				if (!_vote.Cast(from, payload["n"]?.Value<int>() ?? -1)) { if (from == mgr.LocalPlayerId) mgr.ChatLines.Add("[Vote] Pick 1.." + _vote.Options.Count); return; }
+				if (from == mgr.LocalPlayerId) mgr.ChatLines.Add("[Vote] You voted " + _vote.Options[payload["n"].Value<int>()]);
+				break;
+			case "mv_result":
+				_vote = null;
+				mgr.ChatLines.Add("[Vote] " + MpNetworkManager.SanitizeForRichText((string)payload["map"] ?? "?") + " wins" + ((string)payload["tally"] is string t && t.Length > 0 ? " (" + MpNetworkManager.SanitizeForRichText(t) + ")" : ""));
+				break;
+			case "teams":
+			{
+				var a = (payload["a"] as JArray)?.Select(x => x.Value<int>()).ToList() ?? new List<int>();
+				var b = (payload["b"] as JArray)?.Select(x => x.Value<int>()).ToList() ?? new List<int>();
+				mgr.ChatLines.Add("[Teams] A: " + string.Join(", ", a.Select(Name)) + "   |   B: " + string.Join(", ", b.Select(Name))
+					+ "   (rating gap " + (payload["gap"]?.Value<long>() ?? 0) + ")");
+				break;
+			}
+		}
+	}
+
+	/// <summary>Host: closes the vote when its time is up, applies the winner to the map picker and tells everyone.</summary>
+	private void TickVote(MpNetworkManager mgr)
+	{
+		if (_vote == null || !mgr.IsHost || Time.unscaledTime < _voteEndsAt) return;
+		int w = _vote.Winner(_sentRoundId * 31 + _voteId);
+		var tally = _vote.Tally();
+		if (_voteMapIndices != null && w < _voteMapIndices.Count) _selectedMapIndex = _voteMapIndices[w];
+		SendAndApply(mgr, new JObject { ["k"] = "mv_result", ["map"] = _vote.Options[w], ["tally"] = string.Join(" / ", tally) });
+	}
+
+	private static string ModeWire(Mode mode) => mode switch
+	{
+		Mode.Coop => "coop", Mode.HideAndSeek => "hideseek", Mode.Tag => "tag", Mode.BattleRoyale => "br",
+		Mode.Infection => "infection", Mode.KingOfTheHill => "koth", Mode.Race => "race", _ => "normal",
+	};
+
+	private static Mode ModeFromWire(string s) => s switch
+	{
+		"coop" => Mode.Coop, "hideseek" => Mode.HideAndSeek, "tag" => Mode.Tag, "br" => Mode.BattleRoyale,
+		"infection" => Mode.Infection, "koth" => Mode.KingOfTheHill, "race" => Mode.Race, _ => Mode.Normal,
+	};
 
 }

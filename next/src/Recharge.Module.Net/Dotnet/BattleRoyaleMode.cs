@@ -20,8 +20,7 @@ using UnityEngine.UI;
 internal sealed class BattleRoyaleMode
 {
 	public const int MaxHp = 100;
-	private const float GraceSeconds = 15f, ShrinkSeconds = 150f;
-	private const float StartRadius = 70f, EndRadius = 5f;     // player heights
+	// The zone's timing and sizes (player heights) live in Recharge.Net's BrZone (unit tested), with its warnings.
 	private const float ZoneDps = 6f;
 	private const float HitRadius = 0.7f;                       // player heights
 	private const float LeftAfter = 6f;                         // a player missing from snapshots this long is out
@@ -45,7 +44,8 @@ internal sealed class BattleRoyaleMode
 	private readonly List<(string text, float until)> _feed = new List<(string, float)>();
 
 	private GameObject _hud;
-	private TextMeshProUGUI _top, _feedText, _banner, _hpText;
+	private TextMeshProUGUI _top, _feedText, _banner, _hpText, _warning;
+	private readonly List<Recharge.Net.MatchEvent> _events = new List<Recharge.Net.MatchEvent>();
 	private Image _hpFill;
 	private LineRenderer _zone;
 	private readonly List<(LineRenderer line, float until)> _tracers = new List<(LineRenderer, float)>();
@@ -62,7 +62,7 @@ internal sealed class BattleRoyaleMode
 		_zoneX = zoneX; _zoneY = zoneY;
 		_elapsed = 0f;
 		_lastShots = GunBridge.Shots;
-		_alive.Clear(); _eliminated.Clear(); _lastSeen.Clear(); _feed.Clear();
+		_alive.Clear(); _eliminated.Clear(); _lastSeen.Clear(); _feed.Clear(); _events.Clear();
 		foreach (var id in players) { _alive.Add(id); _lastSeen[id] = Time.unscaledTime; }
 		_alive.Add(localId);
 		MeasureHeight();
@@ -119,8 +119,7 @@ internal sealed class BattleRoyaleMode
 
 	private float ZoneRadius()
 	{
-		float t = Mathf.Clamp01((_elapsed - GraceSeconds) / ShrinkSeconds);
-		return Mathf.Lerp(StartRadius, EndRadius, t) * _height;
+		return (float)Recharge.Net.BrZone.Radius(_elapsed) * _height;
 	}
 
 	private bool OutsideZone(Vector3 local)
@@ -237,6 +236,7 @@ internal sealed class BattleRoyaleMode
 	{
 		if (!_alive.Remove(id)) return;
 		_eliminated.Add(id);
+		_events.Add(killer >= 0 ? Recharge.Net.MatchEvent.Scored(_elapsed, killer, id) : Recharge.Net.MatchEvent.WentOut(_elapsed, id));
 		string who = NameOf(id);
 		string text = killer >= 0 ? NameOf(killer) + " <color=#ff6b6b>×</color> " + who
 			: killer == -1 ? who + " <color=#c77dff>fell to the zone</color>" : who + " left";
@@ -250,7 +250,19 @@ internal sealed class BattleRoyaleMode
 		if (Over || _alive.Count > 1) return;
 		Over = true;
 		WinnerId = _alive.Count == 1 ? _alive.First() : (_eliminated.Count > 0 ? _eliminated[_eliminated.Count - 1] : -1);
-		Banner(WinnerId == _localId ? "<color=#ffd166>LAST ONE STANDING</color>" : "<color=#ffd166>" + NameOf(WinnerId) + " wins</color>", 6f);
+		Banner((WinnerId == _localId ? "<color=#ffd166>LAST ONE STANDING</color>" : "<color=#ffd166>" + NameOf(WinnerId) + " wins</color>") + SummaryLine(), 8f);
+	}
+
+	// The match summary (D10, Recharge.Net's MatchSummary): MVP by kills + place, and the longest kill streak.
+	private string SummaryLine()
+	{
+		var s = Recharge.Net.MatchSummary.Build(Placements(), _events);
+		if (s.Mvp < 0) return "";
+		string line = "MVP " + NameOf(s.Mvp);
+		var mvp = s.Line(s.Mvp);
+		if (mvp != null && mvp.Scores > 0) line += " (" + mvp.Scores + " elim" + (mvp.Scores == 1 ? "" : "s") + ")";
+		if (s.StreakHolder >= 0 && s.LongestStreak > 1) line += "   ·   streak " + NameOf(s.StreakHolder) + " ×" + s.LongestStreak;
+		return "\n<size=40%>" + line + "</size>";
 	}
 
 	/// <summary>Everyone's place once the round is over: the winner 1st, then in reverse order of elimination.</summary>
@@ -361,6 +373,8 @@ internal sealed class BattleRoyaleMode
 		_top = Text("Top", new Vector2(0.5f, 1f), new Vector2(0, -24), new Vector2(700, 50), 28, TextAlignmentOptions.Center);
 		_feedText = Text("Feed", new Vector2(1f, 1f), new Vector2(-24, -24), new Vector2(520, 220), 22, TextAlignmentOptions.TopRight);
 		_banner = Text("Banner", new Vector2(0.5f, 0.62f), Vector2.zero, new Vector2(1200, 220), 72, TextAlignmentOptions.Center);
+		_warning = Text("ZoneWarning", new Vector2(0.5f, 1f), new Vector2(0, -80), new Vector2(900, 56), 38, TextAlignmentOptions.Center);
+		_warning.gameObject.SetActive(false);
 
 		var bar = new GameObject("HpBar", typeof(RectTransform), typeof(Image));
 		bar.transform.SetParent(_hud.transform, false);
@@ -410,10 +424,20 @@ internal sealed class BattleRoyaleMode
 	private void UpdateHud()
 	{
 		if (_hud == null) return;
-		float zoneIn = GraceSeconds - _elapsed;
-		string zone = Over ? "Round over" : zoneIn > 0 ? "Zone closes in " + Mathf.CeilToInt(zoneIn) + "s" : "Zone closing";
+		string zone = Recharge.Net.BrZone.Status(_elapsed, Over);
 		bool outside = LocalAlive && _local != null && !Over && OutsideZone(_local.transform.position);
 		_top.text = "<color=#ffd166>" + _alive.Count + " alive</color>   ·   " + zone + (outside ? "   ·   <color=#c77dff>OUTSIDE THE ZONE</color>" : "");
+		// The zone warning (I4): a countdown before the zone starts to close and before the final zone, and a
+		// time-to-live while outside. Urgent ones pulse red.
+		var notice = Over || !LocalAlive ? default : Recharge.Net.BrZone.Warning(_elapsed, outside, Mathf.Max(0f, _hp), ZoneDps);
+		_warning.gameObject.SetActive(!notice.None);
+		if (!notice.None)
+		{
+			_warning.text = notice.Text;
+			float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * (notice.Urgent ? 10f : 4f));
+			_warning.color = notice.Urgent ? Color.Lerp(new Color(1f, 0.35f, 0.35f), Color.white, pulse * 0.4f) : new Color(0.85f, 0.65f, 1f);
+			_warning.transform.localScale = Vector3.one * (notice.Urgent ? 1f + 0.06f * pulse : 1f);
+		}
 		_feedText.text = string.Join("\n", _feed.Where(f => f.until > Time.unscaledTime).Select(f => f.text));
 		float hp = Mathf.Max(0f, _hp);
 		var frt = (RectTransform)_hpFill.transform;
