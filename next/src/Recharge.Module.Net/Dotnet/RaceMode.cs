@@ -32,6 +32,14 @@ internal sealed class RaceMode
 	private RaceTracker _mine;
 	private RaceBoard _board;
 	private float _clock = -Countdown;   // race time; negative during the countdown
+	private int _laps = 1;
+	private int _lastGate = -1;      // the gate just taken while the player is still in it
+
+	/// <summary>For the Tab list: checkpoints taken, the total, and the finish time once in.</summary>
+	public int TakenBy(int id) => _board != null ? _board.Taken(id) : 0;
+	public int CheckpointCount => _board != null ? _board.Checkpoints : 0;
+	public double? TotalOf(int id) => _board?.Total(id);
+	private float _timeLimit = TimeLimit;
 	private float _finishDeadline = -1f;
 	private string _flash;
 	private float _flashUntil;
@@ -42,7 +50,8 @@ internal sealed class RaceMode
 
 	private static readonly System.Reflection.FieldInfo EndOfCourseField = Recharge.ModApi.Reflect.FieldOf<endGate>("isEndOfCourse");
 
-	public void Begin(int localId, Movement local, IEnumerable<int> players)
+	/// <param name="laps">the host's lap count (F4): the gates are run this many times</param>
+	public void Begin(int localId, Movement local, IEnumerable<int> players, int laps = 1)
 	{
 		End();
 		Active = true;
@@ -53,7 +62,10 @@ internal sealed class RaceMode
 		_clock = -Countdown;
 		_finishDeadline = -1f;
 		FindGates();
-		int count = Mathf.Max(1, _gates.Count);
+		_laps = Mathf.Clamp(laps, 1, RoundSettings.MaxLaps);
+		_timeLimit = TimeLimit * _laps;
+		_lastGate = -1;
+		int count = RaceLaps.Total(_gates.Count, _laps);
 		_mine = new RaceTracker(count);
 		_board = new RaceBoard(count, players.Append(localId).Distinct());
 		_hud = MpHudKit.Canvas("RaceHud", 410);
@@ -115,14 +127,18 @@ internal sealed class RaceMode
 		if (!Over)
 		{
 			RefreshBounds();
-			if (_clock >= 0f && _local != null && !_mine.Finished && _mine.Next < _gates.Count)
+			if (_clock >= 0f && _local != null && !_mine.Finished && _gates.Count > 0)
 			{
 				var pos = _local.transform.position;
-				pos.z = _gates[_mine.Next].center.z;
-				if (_gates[_mine.Next].Contains(pos)) TakeCheckpoint(_mine.Next, send);
+				int gi = RaceLaps.Gate(_mine.Next, _gates.Count);
+				var gate = _gates[gi];
+				pos.z = gate.center.z;
+				// Laps over a single gate: the gate just taken counts again only after leaving it.
+				if (_lastGate >= 0 && _lastGate < _gates.Count && !_gates[_lastGate].Contains(pos)) _lastGate = -1;
+				if (gi != _lastGate && gate.Contains(pos)) { _lastGate = gi; TakeCheckpoint(_mine.Next, send); }
 			}
 			if (_finishDeadline < 0f && _board.Racers.Any(_board.HasFinished)) _finishDeadline = _clock + FinishWindow;
-			if (_board.AllFinished || (_finishDeadline >= 0f && _clock >= _finishDeadline) || _clock >= TimeLimit || _gates.Count == 0 && _clock > 5f)
+			if (_board.AllFinished || (_finishDeadline >= 0f && _clock >= _finishDeadline) || _clock >= _timeLimit || _gates.Count == 0 && _clock > 5f)
 				Finish();
 		}
 		Draw();
@@ -138,7 +154,7 @@ internal sealed class RaceMode
 		var gap = _board.GapAt(_localId, index);
 		string gapText = gap.HasValue && gap.Value > 0.005 ? "  <color=#ff6b6b>" + RaceMath.Format(gap.Value, true) + "</color>" : gap.HasValue && _board.Racers.Count(r => _board.Taken(r) > index) > 1 ? "  <color=#5bf08f>fastest</color>" : "";
 		bool last = index == _mine.Checkpoints - 1;
-		Flash("<size=45%>" + (last ? "FINISH  " + RaceMath.Format(t) : "Checkpoint " + (index + 1) + "/" + _mine.Checkpoints + "  " + RaceMath.Format(split)) + gapText + "</size>", 2.5f);
+		Flash("<size=45%>" + (last ? "FINISH  " + RaceMath.Format(t) : "Checkpoint " + (index + 1) + "/" + _mine.Checkpoints + (_laps > 1 ? " · lap " + RaceLaps.Lap(index, _gates.Count, _laps) + "/" + _laps : "") + "  " + RaceMath.Format(split)) + gapText + "</size>", 2.5f);
 	}
 
 	public void OnMessage(int from, JObject payload)
@@ -146,7 +162,7 @@ internal sealed class RaceMode
 		if (!Active || from == _localId || (string)payload["k"] != "race_cp") return;
 		int i = payload["i"]?.Value<int>() ?? -1;
 		double t = payload["t"]?.Value<double>() ?? -1;
-		if (i < 0 || t < 0 || t > TimeLimit + 60) return;
+		if (i < 0 || t < 0 || t > _timeLimit + 60) return;
 		if (_board.Report(from, i, t) && i == _board.Checkpoints - 1 && !Over)
 			Flash("<size=40%>" + MpHudKit.NameOf(from, _localId) + " finished · " + RaceMath.Format(t) + "</size>", 2f);
 	}
@@ -179,7 +195,7 @@ internal sealed class RaceMode
 	{
 		if (_hud == null) return;
 		string clock = _clock < 0f ? "starting…" : RaceMath.Format(_mine.Finished ? _mine.Total.Value : _clock);
-		string cp = _gates.Count == 0 ? "no checkpoints" : _mine.Finished ? "<color=#5bf08f>FINISHED</color>" : "checkpoint " + (_mine.Next + 1) + "/" + _mine.Checkpoints;
+		string cp = _gates.Count == 0 ? "no checkpoints" : _mine.Finished ? "<color=#5bf08f>FINISHED</color>" : RaceLaps.Label(_mine.Next, _gates.Count, _laps);
 		string window = _finishDeadline >= 0f && !Over && !_mine.Finished ? "   ·   <color=#ff6b6b>" + Mathf.CeilToInt(_finishDeadline - _clock) + "s to finish</color>" : "";
 		_top.text = "RACE   ·   " + cp + "   ·   " + clock + window;
 
@@ -193,11 +209,11 @@ internal sealed class RaceMode
 		// A pulsing ring around the next checkpoint.
 		if (_marker != null)
 		{
-			bool show = !Over && !_mine.Finished && _mine.Next < _gates.Count;
+			bool show = !Over && !_mine.Finished && _gates.Count > 0;
 			_marker.enabled = show;
 			if (show)
 			{
-				var g = _gates[_mine.Next];
+				var g = _gates[RaceLaps.Gate(_mine.Next, _gates.Count)];
 				float r = Mathf.Max(g.extents.x, g.extents.y) * (1f + 0.08f * Mathf.Sin(Time.unscaledTime * 5f));
 				MpHudKit.Circle(_marker, new Vector3(g.center.x, g.center.y, 0f), r, new Color(0.35f, 1f, 0.55f, 0.8f), 48);
 			}

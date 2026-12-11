@@ -210,6 +210,9 @@ internal class MpInGameChatHud : MonoBehaviour
 
 		var mgr = MpNetworkManager.Instance;
 		bool inLobby = mgr != null && mgr.InLobby;
+		// Stamped as they arrive (even while the box is hidden), so a toggled-on timestamp is the real one. Sync also
+		// sees a full chat (50 lines) take a new line, which the count alone does not.
+		if (mgr != null && _stamps.Sync(mgr.ChatLines, DateTime.Now)) { _pendingChange = true; ChatVersion++; }
 		bool pauseMenuOpen = Time.timeScale <= 0f;
 		bool inMainMenu = SceneManager.GetActiveScene().name == "MainMenu";
 		bool shouldShow = inLobby && !inMainMenu && (!pauseMenuOpen || ForceShow);
@@ -221,12 +224,12 @@ internal class MpInGameChatHud : MonoBehaviour
 			return;
 		}
 
-		if (mgr.ChatLines.Count != _lastChatLineCount)
+		if (_pendingChange || mgr.ChatLines.Count != _lastChatLineCount)
 		{
 			RefreshChatLog(mgr.ChatLines);
 			_lastMessageAt = Time.unscaledTime;
 		}
-		else if (MpChatRow.ResolveVersion != _seenResolveVersion)
+		else if (MpChatRow.ResolveVersion != _seenResolveVersion || _stampsDrawn != ShowTimestamps)
 		{
 			RefreshChatLog(mgr.ChatLines); // a sender became known: redraw with their picture and colours
 		}
@@ -255,11 +258,33 @@ internal class MpInGameChatHud : MonoBehaviour
 	private const float LogFontSize = 17f;
 	private int _seenResolveVersion;
 
+	// Chat timestamps (F7): off by default, toggled with /timestamps (or /ts) and remembered.
+	private const string TimestampsPrefsKey = "RechargeChatTimestamps";
+	private static readonly Recharge.Net.ChatStamps _stamps = new Recharge.Net.ChatStamps();
+	private bool _pendingChange, _stampsDrawn;
+	/// <summary>Bumped whenever the chat changes (also at its cap) or the timestamps are toggled; the lobby panel redraws on it.</summary>
+	public static int ChatVersion { get; private set; }
+
+	/// <summary>"14:05" for chat line <paramref name="index"/> when timestamps are on, else null.</summary>
+	public static string StampFor(int index, int lineCount) =>
+		ShowTimestamps && _stamps.Count == lineCount && _stamps.At(index) is DateTime at ? Recharge.Net.ChatStamps.Format(at) : null;
+	public static bool ShowTimestamps { get; private set; } = PlayerPrefs.GetInt(TimestampsPrefsKey, 0) == 1;
+
+	public static void ToggleTimestamps()
+	{
+		ShowTimestamps = !ShowTimestamps;
+		ChatVersion++;
+		PlayerPrefs.SetInt(TimestampsPrefsKey, ShowTimestamps ? 1 : 0);
+		PlayerPrefs.Save();
+	}
+
 	// Newest line at the bottom. Each row is [picture+frame] [styled name] [text], the text right after the name (#7).
 	private void RefreshChatLog(List<string> chatLines)
 	{
 		_lastChatLineCount = chatLines.Count;
 		_seenResolveVersion = MpChatRow.ResolveVersion;
+		_pendingChange = false;
+		_stampsDrawn = ShowTimestamps;
 		foreach (var row in _logRows) UnityEngine.Object.Destroy(row);
 		_logRows.Clear();
 		if (chatLines.Count == 0) return;
@@ -272,7 +297,8 @@ internal class MpInGameChatHud : MonoBehaviour
 		float y = 2f;
 		for (int i = chatLines.Count - 1; i >= start; i--)
 		{
-			var row = MpChatRow.Build(_logRowsContainer, null, chatLines[i], containerWidth, LogFontSize, true, y, false);
+			var row = MpChatRow.Build(_logRowsContainer, null, chatLines[i], containerWidth, LogFontSize, true, y, false,
+				StampFor(i, chatLines.Count));
 			if (y + row.Height > containerHeight && _logRows.Count > 0) { UnityEngine.Object.Destroy(row.gameObject); break; }
 			_logRows.Add(row.gameObject);
 			y += row.Height + 2f;
@@ -353,6 +379,7 @@ internal class MpPanelUI : MonoBehaviour
 	private TMP_InputField _chatInputField;
 	private int _lastChatLineCount = -1;
 	private int _panelResolveVersion;
+	private int _panelChatVersion = -1;
 
 	private GameObject _buttonTemplate;
 	private TMP_FontAsset _font;
@@ -773,9 +800,10 @@ internal class MpPanelUI : MonoBehaviour
 
 	private void RefreshChatLog(List<string> chatLines)
 	{
-		if (chatLines.Count == _lastChatLineCount && MpChatRow.ResolveVersion == _panelResolveVersion) return;
+		if (chatLines.Count == _lastChatLineCount && MpChatRow.ResolveVersion == _panelResolveVersion && MpInGameChatHud.ChatVersion == _panelChatVersion) return;
 		_lastChatLineCount = chatLines.Count;
 		_panelResolveVersion = MpChatRow.ResolveVersion;
+		_panelChatVersion = MpInGameChatHud.ChatVersion;
 
 		foreach (var row in _chatLogRows) Object.Destroy(row);
 		_chatLogRows.Clear();
@@ -789,7 +817,7 @@ internal class MpPanelUI : MonoBehaviour
 		float used = 0f;
 		for (int i = chatLines.Count - 1; i >= 0; i--)
 		{
-			var row = MpChatRow.Build(_chatLogContainer, _font, chatLines[i], containerWidth, 18f, false, 0f, true);
+			var row = MpChatRow.Build(_chatLogContainer, _font, chatLines[i], containerWidth, 18f, false, 0f, true, MpInGameChatHud.StampFor(i, chatLines.Count));
 			if (used + row.Height > containerHeight && rows.Count > 0) { Object.Destroy(row.gameObject); break; }
 			rows.Insert(0, row);
 			used += row.Height + 2f;

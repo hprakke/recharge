@@ -14,7 +14,8 @@ using JsonObject = Recharge.Core.Json.JsonObject;
 /// <list type="bullet">
 /// <item>F5 / F9: practice save / load position (only outside multiplayer, Recharge.Net's PracticeRules).</item>
 /// <item>F7: the speedrun timer overlay, with a split per map and the best kept per map (Recharge.Net's SpeedrunSplits);
-/// Ctrl+F7 restarts the current map's timer.</item>
+/// Ctrl+F7 restarts the current map's timer. The clock compares against the map's best (Recharge.Net's SplitPace):
+/// green while ahead, red once behind, with the gap.</item>
 /// <item>F8: an FPS / ping corner readout.</item>
 /// </list>
 /// It also runs the lobby pings (Recharge.Net's PingTracker; the lobby panel's ping column reads <see cref="Pings"/>)
@@ -125,9 +126,15 @@ internal sealed class MpExtras : MonoBehaviour
 		if (map == null) { _timer.text = "<size=60%><color=#ffffffaa>Speedrun timer: load a world</color></size>"; return; }
 		var best = _splits.Best(map);
 		var last = _splits.Recent.Count > 0 ? _splits.Recent[0] : null;
-		_timer.text = RaceMath.Format(_splits.Elapsed(Now))
+		// Split comparison (F6, Recharge.Net's SplitPace): the clock is green while under this map's best, red past it,
+		// with the gap beside it; the last split shows its own gap to the best it had then.
+		double elapsed = _splits.Elapsed(Now);
+		var pace = SplitPace.Delta(elapsed, best);
+		_timer.text = "<color=" + (pace.HasValue ? SplitPace.Color(pace) : "#ffffff") + ">" + RaceMath.Format(elapsed) + "</color>"
+			+ (pace.HasValue ? "  <size=55%>" + SplitPace.Markup(pace) + "</size>" : "")
 			+ "\n<size=55%><color=#ffffffcc>" + MpNetworkManager.SanitizeForRichText(MapName(map)) + "  ·  best " + (best.HasValue ? RaceMath.Format(best.Value) : "-") + "</color></size>"
-			+ (last != null ? "\n<size=50%><color=#ffffff88>last split " + MpNetworkManager.SanitizeForRichText(MapName(last.Map)) + " " + RaceMath.Format(last.Time) + "</color></size>" : "");
+			+ (last != null ? "\n<size=50%><color=#ffffff88>last split " + MpNetworkManager.SanitizeForRichText(MapName(last.Map)) + " " + RaceMath.Format(last.Time) + "</color>"
+				+ (last.Delta.HasValue ? "  " + SplitPace.Markup(last.Delta) : "") + "</size>" : "");
 	}
 
 	// --- practice save / load (I5) ----------------------------------------------------------------------------

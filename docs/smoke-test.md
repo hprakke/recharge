@@ -37,6 +37,7 @@ Known, expected in logged-out runs: `account.me` / `social.request` fail with "n
 | G3 | Start game, pause (Esc) | pause menu shows mod rows |
 | G4 | Skinmod: apply a skin | player renders with the skin, correct ability indicators |
 | G5 | DOTnet: host a lobby | host panel opens, no exceptions in log |
+| G5b | DOTnet lobby (local relay + `tools/shadow-bot.js`): hold B and pick an emote, hold Tab, press V, type `/ts`, `/set laps 2`, `/rc` | emote shows over your head; player list shows ping/rank/score; V watches the bot (Shift+V back); chat lines get times; `/rc` prompts Y/N and starts the round when all are ready |
 | G6 | Amplifier: Test in game | map loads and plays |
 | G7 | Close from the app | game exits, `game.running` false |
 
