@@ -10,6 +10,7 @@ import { CONFIDENCE, DT, physicsFor, type Physics, type PlayerRules } from './ph
 import { playerBox, startState, step, stateTag, type Box, type SimState, type World } from './step.js';
 import { Trail } from './trail.js';
 import { buildWorld } from './world.js';
+import { formatTime } from './besttimes.js';
 
 export class Playtest {
   /** Playtest mode is engaged: the trail and player are drawn and the key listeners are live, whether or not the sim is ticking. */
@@ -22,6 +23,14 @@ export class Playtest {
   deaths = 0;
   /** Frames the finish took, once won. */
   finished: number | null = null;
+  /** B7: the best time (frames) kept for the timed course, shown in the HUD; null: none yet. */
+  best: number | null = null;
+  /** B7: the last finish set a new best. */
+  newBest = false;
+  /** B7: called once per finish with its time in frames. */
+  onFinish: (frames: number) => void = () => {};
+  /** B8: called at each death with where it happened (level units). */
+  onDeath: (x: number, y: number) => void = () => {};
   private map: AmpMap;
   private world: World;
   /** The map changed under the sim (an edit while playing); the world is rebuilt before the next tick. */
@@ -127,6 +136,7 @@ export class Playtest {
   reset(clearTrail = false): void {
     this.state = startState(this.spawn.x, this.spawn.y, this.physics);
     this.finished = null;
+    this.newBest = false;
     if (clearTrail) { this.trail.clear(); this.deaths = 0; }
   }
 
@@ -166,8 +176,8 @@ export class Playtest {
     if (this.state.won) return;
     this.state = step(this.state, input, this.world, this.physics);
     this.trail.add(this.state.x, this.state.y, stateTag(this.state));
-    if (this.state.dead) { this.trail.die(this.state.x, this.state.y); this.deaths++; this.reset(false); }
-    else if (this.state.won && this.finished === null) this.finished = this.state.f;
+    if (this.state.dead) { this.trail.die(this.state.x, this.state.y); this.onDeath(this.state.x, this.state.y); this.deaths++; this.reset(false); }
+    else if (this.state.won && this.finished === null) { this.finished = this.state.f; this.onFinish(this.finished); }
   }
 
   /** The moving platforms where they are right now: one entry per mover (a body + its tile boxes). */
@@ -211,8 +221,9 @@ export class Playtest {
     ctx.fillRect(12, cam.height - 70, 520, 58);
     ctx.fillStyle = '#f9ffe4';
     const t = ((this.finished ?? this.state.f) / 60).toFixed(2);
-    const label = this.finished !== null ? 'FINISHED ' : this.running ? 'PLAYTEST ' : 'PAUSED ';
-    ctx.fillText(label + t + 's   deaths ' + this.deaths + '   air jumps ' + this.state.airJumps + '   dashes ' + this.state.airDashes, 22, cam.height - 48);
+    const label = this.finished !== null ? (this.newBest ? 'NEW BEST ' : 'FINISHED ') : this.running ? 'PLAYTEST ' : 'PAUSED ';
+    const best = this.best !== null ? '   best ' + formatTime(this.best) : '';
+    ctx.fillText(label + t + 's' + best + '   deaths ' + this.deaths + '   air jumps ' + this.state.airJumps + '   dashes ' + this.state.airDashes, 22, cam.height - 48);
     ctx.fillStyle = 'rgba(249,255,228,0.65)';
     ctx.fillText('Arrows/WASD move · Space/Z jump · Shift/X dash · T pause · R reset · C clear trail · F follow · Esc stop', 22, cam.height - 28);
     ctx.fillText('physics: ' + (Object.values(CONFIDENCE).includes('uncalibrated') ? 'approximate (uncalibrated)' : 'calibrated') + '; abilities from the map rules', 22, cam.height - 14);
