@@ -18,6 +18,7 @@ import { themeAllSelects } from './components/dropdown.js';
 import { initChangelog } from './changelog.js';
 import { enterMotion } from './navMotion.js';
 import { rememberRoute, startHash } from './settings/display.js';
+import { initCommands } from './commands.js';
 
 const routes: PageRegistry = {
   home: homePage,
@@ -52,3 +53,4 @@ initUnread();
 initMessageAlerts();
 initCallAlerts();
 initLobbyPresence();
+initCommands();

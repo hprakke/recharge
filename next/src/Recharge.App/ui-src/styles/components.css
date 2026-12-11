@@ -1003,3 +1003,23 @@ canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); heig
 .summary-elsewhere .summary-sep { margin-right: 8px; }
 .summary-elsewhere .link-button { padding: 0; border: 0; background: none; color: var(--green); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .summary-elsewhere .link-button:hover { color: var(--text); }
+
+/* Command palette (Ctrl+P) and the shortcut sheet. */
+.palette-overlay { align-items: flex-start; padding-top: 12vh; }
+.palette-overlay .modal { width: min(620px, calc(100vw - 32px)); }
+.palette { display: flex; flex-direction: column; gap: 8px; }
+.palette-input { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--line-hi); border-radius: var(--radius); background: var(--surface-1); color: var(--text); font: inherit; font-size: 21px; outline: none; }
+.palette-input:focus { border-color: var(--green); }
+.palette-list { display: flex; flex-direction: column; max-height: 52vh; overflow-y: auto; }
+.palette-group { padding: 8px 10px 2px; color: var(--text-dim); font-size: 15px; text-transform: uppercase; letter-spacing: 1px; }
+.palette-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: 19px; text-align: left; cursor: pointer; }
+.palette-row svg { flex: none; color: var(--text-dim); }
+.palette-row.is-active { background: color-mix(in srgb, var(--green) 16%, transparent); }
+.palette-row.is-active svg { color: var(--green); }
+.palette-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-where { color: var(--text-dim); font-size: 16px; }
+.palette-hint, .shortcut-table kbd { padding: 0 6px; border: 1px solid var(--line-hi); border-radius: var(--radius-sm); color: var(--text-dim); font: inherit; font-size: 15px; }
+.palette-empty { padding: 14px 10px; color: var(--text-dim); }
+.shortcut-table { border-collapse: collapse; width: 100%; }
+.shortcut-table td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.shortcut-table td:first-child { white-space: nowrap; }

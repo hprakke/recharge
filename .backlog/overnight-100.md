@@ -86,7 +86,7 @@ existed, `[-]` dropped (reason).
 ## Settings / shell (G)
 - [x] G1. Accent colour choice (green / blue / magenta / orange)
 - [x] G2. UI scale setting (90–125 %)
-- [ ] G3. Command palette (Ctrl+K: jump to any page / action)
+- [x] G3. Command palette (Ctrl+K: jump to any page / action)
 - [ ] G4. Settings search
 - [ ] G5. Export / import app settings to a file
 - [ ] G6. Reset a settings section to defaults
@@ -95,7 +95,7 @@ existed, `[-]` dropped (reason).
 - [x] G9. High-contrast mode
 - [x] G10. Font choice (pixel / system)
 - [x] G11. Startup page choice (Home / Library / Amplifier / Community)
-- [ ] G12. Keyboard shortcut list page in Settings
+- [x] G12. Keyboard shortcut list page in Settings
 
 ## DOTnet modes and net logic (D) — game-independent logic + tests only, in-game check pending the user
 - [ ] D1. King of the Hill scoring rules (Recharge.Net)
@@ -129,3 +129,6 @@ existed, `[-]` dropped (reason).
 - [ ] I6. Lobby panel: ping column
 - [ ] I7. Map-end results screen for multiplayer races
 - [ ] I8. FPS / ping corner readout toggle
+
+## Glyphs (requested)
+- [ ] Y1. Redesign every glyph to be simple and easy to understand (icons.ts set + kind tiles)

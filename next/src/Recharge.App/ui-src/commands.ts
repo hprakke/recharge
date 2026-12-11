@@ -1,0 +1,55 @@
+/** The command palette's commands (G3) and its keys. */
+import { go } from './navigation.js';
+import { call } from './bridge.js';
+import { toast } from './components/toast.js';
+import { openPalette, openShortcutSheet, type Command } from './components/palette.js';
+import { toggleSidebar } from './shell.js';
+import { navAnimEnabled, setNavAnim } from './settings/navAnim.js';
+import { glyphNavEnabled, setGlyphNav } from './settings/glyphNav.js';
+import { displayPrefs, saveDisplay } from './settings/display.js';
+
+const page = (id: string, label: string, hash: string, iconName: string, keywords = '', group = 'Go to'): Command =>
+  ({ id, label, group, icon: iconName, keywords, run: () => go(hash) });
+
+export function appCommands(): Command[] {
+  return [
+    page('home', 'Home', '#/home', 'home', 'start dashboard'),
+    page('library', 'Library', '#/library', 'library', 'installed content'),
+    page('amp', 'Amplifier: new map', '#/amp/new', 'amplifier', 'editor create map make level'),
+    page('forum', 'Forum', '#/community/forum', 'community', 'community posts threads'),
+    page('players', 'Players', '#/community/players', 'community', 'people users profiles'),
+    page('friends', 'Friends', '#/community/friends', 'community', 'people'),
+    page('messages', 'Messages', '#/community/messages', 'community', 'dm chat servers social'),
+    page('notebook', 'Notebook', '#/notebook', 'notebook', 'docs wiki help guide'),
+    page('settings', 'Settings', '#/settings', 'settings', 'options preferences'),
+    page('profile', 'Edit profile', '#/settings/profile', 'user', 'avatar frame banner name look'),
+    page('about', 'About Recharge', '#/settings/about', 'info', 'version'),
+    page('lib-all', 'All content', '#/library?kind=all', 'library', 'everything', 'Library'),
+    page('lib-maps', 'Maps', '#/library?kind=maps', 'maps', 'levels courses', 'Library'),
+    page('lib-mods', 'Mods', '#/library?kind=mods', 'mods', 'plugins', 'Library'),
+    page('lib-skins', 'Skins', '#/library?kind=skins', 'skins', 'characters looks', 'Library'),
+    page('lib-bg', 'Backgrounds and playlists', '#/library?kind=backgrounds', 'backgrounds', 'wallpaper', 'Library'),
+    page('lib-games', 'Old game versions', '#/library?kind=games', 'gamepad', 'webgl games', 'Library'),
+    page('lib-updates', 'Updates available', '#/library?kind=all&status=updates', 'refresh', 'update upgrade', 'Library'),
+    page('lib-installed', 'Everything installed', '#/library?kind=all&status=installed', 'check', 'mine owned', 'Library'),
+    {
+      id: 'play', label: 'Play IGTAP (modded)', group: 'Actions', icon: 'play', keywords: 'launch start game run',
+      run: () => { void call('game.launch', { modded: true }).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), 'error')); },
+    },
+    { id: 'sidebar', label: 'Toggle sidebar', group: 'Actions', icon: 'chevron-left', keywords: 'collapse expand', run: () => toggleSidebar() },
+    { id: 'anim', label: 'Toggle animated navigation', group: 'Actions', icon: 'image', keywords: 'motion', run: () => setNavAnim(!navAnimEnabled()) },
+    { id: 'glyphs', label: 'Toggle icons-only navigation', group: 'Actions', icon: 'image', keywords: 'glyph labels language', run: () => setGlyphNav(!glyphNavEnabled()) },
+    { id: 'contrast', label: 'Toggle high contrast', group: 'Actions', icon: 'image', keywords: 'accessibility readable', run: () => { saveDisplay({ contrast: !displayPrefs().contrast }); } },
+    { id: 'keys', label: 'Keyboard shortcuts', group: 'Help', icon: 'info', keywords: 'keys hotkeys help', hint: '?', run: () => openShortcutSheet() },
+  ];
+}
+
+/** Ctrl+P / Ctrl+Shift+P open the palette anywhere except the Amplifier (which keeps Ctrl+P for itself if it wants). */
+export function initCommands(): void {
+  window.addEventListener('keydown', (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'p' || event.altKey) return;
+    if (document.querySelector('.amp-root')) return;
+    event.preventDefault();
+    openPalette(appCommands());
+  });
+}
