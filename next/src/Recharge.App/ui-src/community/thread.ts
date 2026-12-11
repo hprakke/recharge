@@ -17,6 +17,7 @@ import {
 } from './format.js';
 import { counter, field, formError, imagePicker, textArea, textInput } from './forms.js';
 import { playerAvatar, nameLink } from './people.js';
+import { isBookmarked, toggleBookmark } from './bookmarks.js';
 
 function whenText(iso: string): { text: string; full: string } {
   const ms = Date.parse(iso);
@@ -144,6 +145,19 @@ export function threadView(id: number): View {
       if (isMod && closed) left.appendChild(button('Reopen thread', { kind: 'secondary', onClick: () => setStatus(post, 'open') }));
       if (isMod && !closed) left.appendChild(button('Close thread', { kind: 'secondary', onClick: () => confirmClose(post) }));
     }
+    // K6: bookmark the thread on this device (no account needed)
+    const marked = isBookmarked(post.id);
+    const mark = button(marked ? 'Bookmarked' : 'Bookmark', {
+      kind: 'secondary', icon: 'bookmark',
+      onClick: () => {
+        const on = toggleBookmark({ id: post.id, title: post.title, category: post.category, author: post.author.username });
+        toast(on ? 'Bookmarked. Find it under Community > Bookmarks.' : 'Bookmark removed.', 'success');
+        paint();
+      },
+    });
+    mark.classList.toggle('is-on', marked);
+    mark.setAttribute('aria-pressed', marked ? 'true' : 'false');
+    right.appendChild(mark);
     if (post.can.pin) {
       right.appendChild(button(post.pinned ? 'Unpin' : 'Pin', {
         kind: 'secondary',

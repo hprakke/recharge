@@ -149,7 +149,7 @@ export function unreadBeyondLoaded(list: Message[], readUpTo: number, hasMore: b
 
 // ---- S12 mutes (kept on this device) ----
 
-export interface KeyStore { getItem(key: string): string | null; setItem(key: string, value: string): void }
+export interface KeyStore { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem?(key: string): void }
 export const MUTES_KEY = 'recharge.social.mutes';
 
 /** Muted conversation ids, read from and written back to `store` (localStorage in the app). */
@@ -191,6 +191,29 @@ export function sortFriends(friends: Friend[], sort: FriendSort, onlineOnly = fa
   if (sort === 'name') return list.sort(byName);
   if (sort === 'recent') return list.sort((a, b) => b.since - a.since || byName(a, b));
   return list.sort((a, b) => Number(b.state !== 'offline') - Number(a.state !== 'offline') || byName(a, b));
+}
+
+// ---- K8 friend groups ----
+
+export type FriendGroupKey = 'playing' | 'online' | 'offline';
+export interface FriendGroup { key: FriendGroupKey; label: string; friends: Friend[] }
+
+/** Which group a friend sits in: in a game or lobby is Playing, anything else that isn't offline is Online. */
+export function friendGroupOf(f: Friend): FriendGroupKey {
+  if (f.state === 'game' || f.state === 'lobby') return 'playing';
+  return f.state === 'offline' ? 'offline' : 'online';
+}
+
+/** K8: friends grouped Playing / Online / Offline (empty groups left out), each in the chosen order. */
+export function groupFriends(friends: Friend[], sort: FriendSort, onlineOnly = false): FriendGroup[] {
+  const sorted = sortFriends(friends, sort, onlineOnly);
+  const groups: FriendGroup[] = [
+    { key: 'playing', label: 'Playing', friends: [] },
+    { key: 'online', label: 'Online', friends: [] },
+    { key: 'offline', label: 'Offline', friends: [] },
+  ];
+  for (const f of sorted) groups.find((g) => g.key === friendGroupOf(f))!.friends.push(f);
+  return groups.filter((g) => g.friends.length > 0);
 }
 
 // ---- V4 / S4 / S13 / V9 labels ----

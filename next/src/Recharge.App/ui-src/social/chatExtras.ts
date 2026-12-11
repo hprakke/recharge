@@ -251,6 +251,39 @@ export class FoldedCategories {
   }
 }
 
+// ---- K7 server welcome message ----
+
+export const WELCOME_SEEN_KEY = 'recharge.social.welcomeSeen';
+export const WELCOME_MAX = 1000;
+/** A join older than this doesn't pop the welcome up any more (it's still in the server's menu). */
+export const WELCOME_FRESH_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** Which joins have already shown their welcome on this device: server id -> the join time it was shown for. */
+export class WelcomeSeen {
+  private seen: Record<string, number>;
+  private store: KeyStore | null;
+  constructor(store: KeyStore | null) {
+    this.store = store;
+    this.seen = {};
+    for (const [k, v] of Object.entries(obj(readJson(store, WELCOME_SEEN_KEY)))) if (num(v) > 0) this.seen[k] = num(v);
+  }
+  has(serverId: string, joinedAt: number): boolean { return this.seen[serverId] === joinedAt; }
+  mark(serverId: string, joinedAt: number): void {
+    this.seen[serverId] = joinedAt;
+    writeJson(this.store, WELCOME_SEEN_KEY, this.seen);
+  }
+}
+
+/** The first server whose welcome should pop up now: it has one, I joined it recently, and this join hasn't shown it yet. */
+export function welcomeDue<T extends { id: string; welcome?: string; joinedAt?: number }>(servers: T[], seen: WelcomeSeen, now: number = Date.now()): T | null {
+  for (const s of servers) {
+    const at = s.joinedAt || 0;
+    if (!s.welcome || at <= 0 || now - at > WELCOME_FRESH_MS || seen.has(s.id, at)) continue;
+    return s;
+  }
+  return null;
+}
+
 /** localStorage when the app has it (null in tests and when storage is off). */
 export function deviceStore(): KeyStore | null {
   try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
