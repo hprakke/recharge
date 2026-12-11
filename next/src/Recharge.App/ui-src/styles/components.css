@@ -1111,3 +1111,46 @@ canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); heig
 /* The filter line takes its own full row and wraps its controls, so nothing runs off the right edge. */
 .library-bar > .filter-line { flex: 1 1 100%; flex-wrap: wrap; row-gap: 8px; }
 .library-bar .bar-actions { margin-left: auto; flex-wrap: wrap; }
+/* Library + Home round 2 */
+/* C1 collections picker, C9 show hidden. */
+select.status-chip { appearance: none; padding-right: 12px; }
+select.status-chip option { color: var(--text); background: var(--surface-1); }
+.is-hidden-item { opacity: .55; }
+/* C2 played mark and rating on cards. */
+.badge-played { color: var(--text-dim); border-color: var(--line); }
+.badge-rating { color: #ffd166; border-color: color-mix(in srgb, #ffd166 50%, transparent); }
+/* C1, C2, C9 in the detail panel. */
+.detail-personal { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.detail-personal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.detail-played { height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-dim); font: inherit; font-size: 15px; cursor: pointer; }
+.detail-played:hover { color: var(--text); border-color: var(--green); }
+.detail-played.is-on { color: #0c1a10; background: var(--green); border-color: var(--green); }
+.detail-rating { display: inline-flex; gap: 2px; }
+.detail-rating-star { width: 26px; height: 26px; padding: 0; border: 0; background: transparent; color: var(--text-dim); font-size: 20px; line-height: 1; cursor: pointer; }
+.detail-rating-star.is-on, .detail-rating-star:hover { color: #ffd166; }
+.detail-collections { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.detail-collections-label { color: var(--text-dim); font-size: 15px; }
+.detail-collection-pick, .detail-collection-new { height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); font: inherit; font-size: 15px; }
+.detail-collection-new[hidden], .detail-collection-pick[hidden] { display: none; }
+.filter-chip-x { color: var(--text-dim); }
+.filter-chip:hover .filter-chip-x { color: var(--danger); }
+.detail-hide { align-self: flex-start; font-size: 15px; }
+/* C3 what an update brings. */
+.detail-changes { margin: 10px 0; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--green) 45%, transparent); border-radius: var(--radius); background: color-mix(in srgb, var(--green) 7%, transparent); }
+.detail-changes .detail-h { margin-top: 0; }
+/* C4 offline banner. */
+.library-offline { margin: 0 0 10px; padding: 8px 12px; border: 1px solid color-mix(in srgb, #ffd166 55%, transparent); border-radius: var(--radius); background: color-mix(in srgb, #ffd166 10%, transparent); color: var(--text); font-size: 16px; }
+.library-offline[hidden] { display: none; }
+/* C7 modpack dialog. */
+.modpack { display: flex; flex-direction: column; gap: 8px; min-width: min(520px, 80vw); }
+.modpack-code { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); font-family: ui-monospace, monospace; font-size: 14px; resize: vertical; word-break: break-all; }
+.modpack-row { display: flex; justify-content: flex-end; gap: 8px; }
+.modpack-result { display: flex; flex-direction: column; gap: 6px; }
+.modpack-line { margin: 0; line-height: 1.4; }
+.modpack-result .btn { align-self: flex-end; }
+/* C5 what's new, C6 map of the week. */
+.home-whatsnew { margin: 0; padding-left: 20px; line-height: 1.4; }
+.home-whatsnew li + li { margin-top: 4px; }
+.home-whatsnew-version { margin: -4px 0 6px; font-size: 15px; }
+.home-featured[hidden] { display: none; }
+.home-featured-tile { max-width: 360px; }

@@ -544,3 +544,45 @@ export function timeAgo(at: number, now: number): string {
 /** Home cards that can be hidden (and brought back). */
 export const DISMISSABLE_CARDS = ['quick', 'tip', 'friends', 'lastPlayed'] as const;
 export const HOME_HIDDEN_KEY = 'recharge:home:hidden';
+
+// ---- Library + Home round 2 (C4-C6): offline note, what's new, map of the week. Pure. ----
+
+/** The ISO 8601 week (Monday first; week 1 holds the year's first Thursday) of a date, by its local calendar day. */
+export function isoWeek(date: Date): { year: number; week: number } {
+  const day = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const weekday = day.getUTCDay() || 7;
+  day.setUTCDate(day.getUTCDate() + 4 - weekday); // the Thursday of this week decides its year
+  const year = day.getUTCFullYear();
+  const week = Math.ceil(((day.getTime() - Date.UTC(year, 0, 1)) / 86_400_000 + 1) / 7);
+  return { year, week };
+}
+
+/** FNV-1a: a small stable hash, so everyone sees the same pick for the same seed. */
+function hashText(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h >>> 0;
+}
+
+/** The map of the week: the same hub map all ISO week for everyone (picked by id order, so list order doesn't matter). */
+export function featuredMap<T extends Pick<Item, 'id' | 'kind' | 'local'>>(maps: T[], now: Date): T | null {
+  const pool = maps.filter((item) => item.kind === 'maps' && !item.local).slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (pool.length === 0) return null;
+  const { year, week } = isoWeek(now);
+  return pool[hashText(year + '-W' + week) % pool.length];
+}
+
+/** The first n points of release notes for the home card: bullet lines when there are any, else the plain lines. */
+export function whatsNewLines(notes: string, n: number): string[] {
+  const lines = notes.replace(/\r\n?/g, '\n').split('\n').map((line) => line.trim()).filter(Boolean);
+  const bullet = /^[-*•]\s+/;
+  const bullets = lines.filter((line) => bullet.test(line)).map((line) => line.replace(bullet, '').trim());
+  const picked = bullets.length > 0 ? bullets : lines.map((line) => line.replace(/^#+\s*/, '')).filter(Boolean);
+  return picked.slice(0, Math.max(0, n));
+}
+
+/** The Library's offline banner: the hub can't be reached, so the lists shown are the last ones saved. */
+export function offlineNote(lastOkAt: number, now: number): string {
+  const when = timeAgo(lastOkAt, now);
+  return "The hub can't be reached, so you're seeing the last lists saved" + (when ? ' (' + when + ')' : '') + '. Installing needs the hub.';
+}

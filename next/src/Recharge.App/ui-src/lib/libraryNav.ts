@@ -216,3 +216,217 @@ export function moreByAuthor<T extends Pick<Item, 'kind' | 'id' | 'author' | 'lo
     .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
     .slice(0, n);
 }
+
+// ---- Library round 2 (C1-C10): collections, played + rating, hidden items, update changes, modpack codes, J/K. ----
+
+export const COLLECTIONS_KEY = 'recharge:library:collections';
+export const PLAYED_KEY = 'recharge:library:played';
+export const RATINGS_KEY = 'recharge:library:ratings';
+export const HIDDEN_KEY = 'recharge:library:hidden';
+export const COLLECTIONS_MAX = 50;
+export const COLLECTION_NAME_MAX = 40;
+
+/** A named list of item keys ("maps:abc"), in the order they were added. */
+export interface Collection { name: string; keys: string[] }
+
+/** Trimmed, inner spaces collapsed, at most 40 characters; '' when nothing is left. */
+export function cleanCollectionName(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim().slice(0, COLLECTION_NAME_MAX).trim();
+}
+
+const sameCollection = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** The stored collections; anything unreadable is dropped, never thrown. */
+export function readCollections(store: StoreLike | null): Collection[] {
+  if (!store) return [];
+  try {
+    const value = JSON.parse(store.getItem(COLLECTIONS_KEY) || '[]') as unknown;
+    if (!Array.isArray(value)) return [];
+    const out: Collection[] = [];
+    for (const entry of value) {
+      if (!entry || typeof entry !== 'object') continue;
+      const row = entry as Record<string, unknown>;
+      const name = typeof row.name === 'string' ? cleanCollectionName(row.name) : '';
+      if (!name || out.some((c) => sameCollection(c.name, name))) continue;
+      const keys = Array.isArray(row.keys) ? row.keys.filter((k): k is string => typeof k === 'string') : [];
+      out.push({ name, keys: Array.from(new Set(keys)) });
+      if (out.length >= COLLECTIONS_MAX) break;
+    }
+    return out;
+  } catch { return []; }
+}
+
+export function writeCollections(store: StoreLike | null, collections: Collection[]): void {
+  if (!store) return;
+  try { store.setItem(COLLECTIONS_KEY, JSON.stringify(collections)); } catch { /* just not remembered */ }
+}
+
+/** Adds the key to the named collection, creating it when new (names match ignoring case). Unchanged when the name is
+ *  empty or a new collection would pass the limit. */
+export function addToCollection(collections: Collection[], rawName: string, key: string): Collection[] {
+  const name = cleanCollectionName(rawName);
+  if (!name) return collections;
+  const found = collections.find((c) => sameCollection(c.name, name));
+  if (!found) return collections.length >= COLLECTIONS_MAX ? collections : [...collections, { name, keys: [key] }];
+  if (found.keys.includes(key)) return collections;
+  return collections.map((c) => (c === found ? { name: c.name, keys: [...c.keys, key] } : c));
+}
+
+/** Takes the key out of the named collection; the (possibly empty) collection stays. */
+export function removeFromCollection(collections: Collection[], name: string, key: string): Collection[] {
+  return collections.map((c) => (sameCollection(c.name, name) ? { name: c.name, keys: c.keys.filter((k) => k !== key) } : c));
+}
+
+export function deleteCollection(collections: Collection[], name: string): Collection[] {
+  return collections.filter((c) => !sameCollection(c.name, name));
+}
+
+/** Names of the collections holding the key. */
+export function collectionsOf(collections: Collection[], key: string): string[] {
+  return collections.filter((c) => c.keys.includes(key)).map((c) => c.name);
+}
+
+/** The collection with this name in any case, or null. */
+export function findCollection(collections: Collection[], name: string): Collection | null {
+  return name ? collections.find((c) => sameCollection(c.name, name)) || null : null;
+}
+
+/** Personal 1-5 star ratings by item key. */
+export function readRatings(store: StoreLike | null): Record<string, number> {
+  if (!store) return {};
+  try {
+    const value = JSON.parse(store.getItem(RATINGS_KEY) || '{}') as unknown;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    const out: Record<string, number> = {};
+    for (const [key, stars] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof stars === 'number' && Number.isInteger(stars) && stars >= 1 && stars <= 5) out[key] = stars;
+    }
+    return out;
+  } catch { return {}; }
+}
+
+/** A new ratings record with the key set to 1-5 stars; 0 (or less) clears it. Fractions round, above 5 is 5. */
+export function setRating(ratings: Record<string, number>, key: string, stars: number): Record<string, number> {
+  const out = { ...ratings };
+  const value = Math.min(5, Math.round(Number.isFinite(stars) ? stars : 0));
+  if (value <= 0) delete out[key]; else out[key] = value;
+  return out;
+}
+
+export function writeRatings(store: StoreLike | null, ratings: Record<string, number>): void {
+  if (!store) return;
+  try { store.setItem(RATINGS_KEY, JSON.stringify(ratings)); } catch { /* just not remembered */ }
+}
+
+/** Clicking the star that is already the rating clears it; any other star sets it. */
+export function nextRating(current: number, clicked: number): number {
+  return current === clicked ? 0 : clicked;
+}
+
+/** Items left after hiding the "not interested" ones, unless hidden ones are shown. */
+export function withoutHidden<T extends Pick<Item, 'kind' | 'id'>>(items: T[], hidden: ReadonlySet<string>, showHidden: boolean): T[] {
+  return showHidden || hidden.size === 0 ? items : items.filter((item) => !hidden.has(item.kind + ':' + item.id));
+}
+
+/** "3.4 MB" (one decimal), "820 KB" below a megabyte; '' for no size. */
+export function formatSize(bytes: number | null | undefined): string {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1048576) return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  return (bytes / 1048576).toFixed(1) + ' MB';
+}
+
+/**
+ * What an update brings, from what the hub row and the installed record already say: the version (or revision) step,
+ * when the hub copy was published and its download size. Null when the item has no update.
+ */
+export function updateChangeRows(
+  item: Pick<Item, 'kind' | 'version' | 'revision' | 'status' | 'installed' | 'updatedAt' | 'createdAt' | 'size'>,
+  formatDate: (iso: string) => string,
+): Array<{ label: string; value: string }> | null {
+  if (item.status !== 'update' || !item.installed) return null;
+  const rows: Array<{ label: string; value: string }> = [];
+  const ref = item.installed;
+  const rev = (r: number | null | undefined): number => (r === null || r === undefined ? 1 : r);
+  const versionMoved = item.kind === 'mods' && !!item.version && ref.version !== item.version;
+  if (versionMoved) rows.push({ label: 'Version', value: (ref.version || '?') + ' → ' + item.version });
+  else if (rev(ref.revision) !== rev(item.revision)) rows.push({ label: 'Revision', value: rev(ref.revision) + ' → ' + rev(item.revision) });
+  const when = formatDate(item.updatedAt || item.createdAt);
+  if (when) rows.push({ label: 'Published', value: when });
+  const size = formatSize(item.size);
+  if (size) rows.push({ label: 'Download', value: size });
+  return rows;
+}
+
+/** Whether a list is small enough to keep in localStorage (its quota is a few MB for the whole app). */
+export const CACHE_MAX_CHARS = 1_500_000;
+export function fitsCache(raw: string, max = CACHE_MAX_CHARS): boolean {
+  return typeof raw === 'string' && raw.length <= max;
+}
+
+// Modpack share codes (C7): "RCP1:" + base64 of a JSON list of "mods:<id>" / "skins:<id>".
+export const MODPACK_PREFIX = 'RCP1:';
+export const MODPACK_MAX = 500;
+const MODPACK_KINDS = ['mods', 'skins'];
+function isPackKey(key: unknown): key is string {
+  if (typeof key !== 'string' || key.length > 200) return false;
+  const at = key.indexOf(':');
+  return at > 0 && at < key.length - 1 && MODPACK_KINDS.includes(key.slice(0, at));
+}
+
+function toBase64(text: string): string {
+  let binary = '';
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function fromBase64(code: string): string {
+  const binary = atob(code);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
+
+/** The installed hub mods and skins as modpack keys (local-only items can't be shared), sorted, no duplicates. */
+export function modpackKeys(items: Array<Pick<Item, 'kind' | 'id' | 'local'>>): string[] {
+  const keys = items.filter((item) => !item.local && MODPACK_KINDS.includes(item.kind)).map((item) => item.kind + ':' + item.id);
+  return Array.from(new Set(keys)).sort();
+}
+
+export function encodeModpack(keys: string[]): string {
+  return MODPACK_PREFIX + toBase64(JSON.stringify(Array.from(new Set(keys.filter(isPackKey))).slice(0, MODPACK_MAX)));
+}
+
+/** The keys in a modpack code (spaces and line breaks ignored, the prefix optional), or an error to show. */
+export function decodeModpack(code: string): { keys: string[] } | { error: string } {
+  let body = code.replace(/\s+/g, '');
+  if (body.toUpperCase().startsWith(MODPACK_PREFIX)) body = body.slice(MODPACK_PREFIX.length);
+  if (!body) return { error: 'Paste a modpack code first.' };
+  let value: unknown;
+  try { value = JSON.parse(fromBase64(body)); } catch { return { error: 'That is not a modpack code.' }; }
+  if (!Array.isArray(value)) return { error: 'That is not a modpack code.' };
+  const keys = Array.from(new Set(value.filter(isPackKey))).slice(0, MODPACK_MAX);
+  if (keys.length === 0) return { error: 'The code holds no mods or skins.' };
+  return { keys };
+}
+
+/** What importing a modpack would do: install (or update) these, these are already there, these are not on the hub. */
+export interface ModpackPlan<T> { install: T[]; have: T[]; missing: string[] }
+export function planModpack<T extends Pick<Item, 'status'>>(keys: string[], lookup: (key: string) => T | null): ModpackPlan<T> {
+  const plan: ModpackPlan<T> = { install: [], have: [], missing: [] };
+  for (const key of keys) {
+    const item = lookup(key);
+    if (!item) plan.missing.push(key);
+    else if (item.status === 'installed') plan.have.push(item);
+    else plan.install.push(item);
+  }
+  return plan;
+}
+
+/** J (next) and K (previous) through a list of keys: the neighbour's key, or null at either end or when not listed. */
+export function neighbourKey(keys: string[], current: string, key: string): string | null {
+  const step = key === 'j' || key === 'J' ? 1 : key === 'k' || key === 'K' ? -1 : 0;
+  if (!step) return null;
+  const index = keys.indexOf(current);
+  if (index < 0) return null;
+  return keys[index + step] ?? null;
+}

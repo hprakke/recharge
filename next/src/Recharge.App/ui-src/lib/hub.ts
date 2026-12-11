@@ -6,6 +6,7 @@
  */
 import { call, describeError, onCallSettled } from '../bridge.js';
 import { KINDS, rowsToItems, str, type InstalledData, type Item, type Kind, type Lists } from './library.js';
+import { fitsCache } from './libraryNav.js';
 
 export const TTL_MS = 60_000;
 
@@ -26,7 +27,9 @@ function store(): Storage | null {
 }
 
 function persist(name: string, raw: string): void {
-  try { store()?.setItem(STORE_PREFIX + name, raw); } catch { /* full or blocked: the cache is only a head start */ }
+  // Too big for the shared quota: drop the old copy rather than keep an outdated one (C4).
+  if (!fitsCache(raw)) { unpersist(name); return; }
+  try { store()?.setItem(STORE_PREFIX + name, raw); } catch { unpersist(name); /* full or blocked: the cache is only a head start */ }
 }
 
 function unpersist(name: string): void {
@@ -135,6 +138,44 @@ function notify(change: HubChange): void {
   }
 }
 
+// ---- Reachability (C4): whether the last hub list request failed, and when one last succeeded (kept across starts). ----
+
+export interface HubStatus { offline: boolean; lastOkAt: number }
+const statusListeners = new Set<(status: HubStatus) => void>();
+let offline = false;
+let lastOkAt = -1;
+
+function readLastOk(): number {
+  if (lastOkAt < 0) {
+    const value = Number(store()?.getItem(STORE_PREFIX + 'okAt'));
+    lastOkAt = Number.isFinite(value) && value > 0 ? value : 0;
+  }
+  return lastOkAt;
+}
+
+export function hubStatus(): HubStatus {
+  return { offline, lastOkAt: readLastOk() };
+}
+
+/** Subscribe to the hub going unreachable or coming back. Returns the unsubscribe function. */
+export function onHubStatus(listener: (status: HubStatus) => void): () => void {
+  statusListeners.add(listener);
+  return () => { statusListeners.delete(listener); };
+}
+
+function setReachable(ok: boolean): void {
+  if (ok) {
+    lastOkAt = Date.now();
+    try { store()?.setItem(STORE_PREFIX + 'okAt', String(lastOkAt)); } catch { /* ignore */ }
+  }
+  if (offline === !ok) return;
+  offline = !ok;
+  const status = hubStatus();
+  for (const listener of [...statusListeners]) {
+    try { listener(status); } catch (error) { console.error('hub status listener failed: ' + describeError(error)); }
+  }
+}
+
 function dedupe<T>(key: string, make: () => Promise<T>): Promise<T> {
   const existing = inflight.get(key);
   if (existing) return existing as Promise<T>;
@@ -145,8 +186,17 @@ function dedupe<T>(key: string, make: () => Promise<T>): Promise<T> {
 
 function fetchKindNow(kind: Kind): Promise<Item[]> {
   return dedupe('kind:' + kind, async () => {
-    const reply = await call<{ status: number; body: string }>('hub.get', { path: '/api/' + kind });
+    let reply: { status: number; body: string };
+    try {
+      reply = await call<{ status: number; body: string }>('hub.get', { path: '/api/' + kind });
+    } catch (error) {
+      setReachable(false);
+      throw error;
+    }
+    // No answer, or the server failing, counts as unreachable; a 4xx is the hub answering.
+    if (reply.status === 0 || reply.status >= 500) setReachable(false);
     if (reply.status !== 200) throw new Error('the hub answered ' + reply.status);
+    setReachable(true);
     const previous = lists.get(kind);
     if (previous && previous.raw === reply.body) {
       previous.at = Date.now(); // nothing changed: keep the parsed items (and the pages' references to them)
