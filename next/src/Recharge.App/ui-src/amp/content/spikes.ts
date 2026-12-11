@@ -141,6 +141,13 @@ export const spikes: ContentType = {
       set: (v, x) => { const s = parseSpike(v); return s ? spikeValue(s.kind, s.turn, String(x)) : v; },
     },
   ],
+  flip(value, axis) {
+    // a spike is symmetric along its point, so mirroring only swaps the directions across the axis (auto stays auto)
+    const s = parseSpike(value);
+    if (!s || s.turn === 'a') return value;
+    const swap = axis === 'x' ? [0, 3, 2, 1] : [2, 1, 0, 3];
+    return spikeValue(s.kind, swap[s.turn], s.color);
+  },
   rotate(value, by) {
     const s = parseSpike(value);
     return s ? spikeValue(s.kind, (((s.turn === 'a' ? by : s.turn + by) % 4) + 4) % 4, s.color) : value;

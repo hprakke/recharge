@@ -55,6 +55,12 @@ export const deco: ContentType = {
       numberOption('a', 'Opacity', 1, { min: 0.1, max: 1, step: 0.1 }),
     ];
   },
+  flip(value, axis) {
+    const d = value as Deco;
+    const k = axis === 'x' ? 'fx' : 'fy';
+    const { [k]: on, ...rest } = d;
+    return on ? rest : { ...rest, [k]: true };
+  },
   rotate(value, by) {
     const d = value as Deco;
     return { ...d, r: ((((d.r ?? 0) + by * 90 + 180) % 360) + 360) % 360 - 180 };

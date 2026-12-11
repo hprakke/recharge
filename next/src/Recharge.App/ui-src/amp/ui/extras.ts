@@ -12,6 +12,7 @@ import { shortcutSheet } from '../shortcuts.js';
 import { formatBytes, mapStats, validateMap, type Issue } from '../stats.js';
 import { VIEW_KINDS, ZOOM_PRESETS, hiddenLayers, toggleKind, zoomText, type RecentMap, type ViewPrefs } from '../core/prefs.js';
 import { TEMPLATES, type MapTemplate } from '../templates.js';
+import { SNAP_STEPS, snapLabel } from '../core/snap.js';
 import { agoText } from '../core/autosave.js';
 import { CELL, parseKey } from '../core/types.js';
 import { CONTENT } from '../content/index.js';
@@ -135,6 +136,9 @@ export function viewPanel(editor: AmpEditor, prefs: ViewPrefs, save: (p: ViewPre
     editor.gridOn = prefs.grid;
     editor.gridAlpha = prefs.gridAlpha;
     editor.setHiddenContent(hiddenLayers(prefs.hidden));
+    editor.state.snap = prefs.snap;
+    editor.ghostOn = prefs.ghost;
+    editor.notesOn = prefs.notes;
     editor.redraw();
     save(prefs);
   };
@@ -144,10 +148,21 @@ export function viewPanel(editor: AmpEditor, prefs: ViewPrefs, save: (p: ViewPre
   alpha.addEventListener('input', () => { prefs.gridAlpha = Number(alpha.value); apply(); });
   const miniBox = h('input', { attrs: { type: 'checkbox', 'aria-label': 'Minimap' } });
   miniBox.addEventListener('change', () => { prefs.minimap = mini.toggle(miniBox.checked); save(prefs); });
+  // B2: snap for off-grid values (a trigger zone's size, a teleport end); B5: the brush ghost; B4: note pins
+  const snapSel = h('select', { className: 'amp-select', attrs: { 'aria-label': 'Snap' } });
+  for (const s of SNAP_STEPS) snapSel.appendChild(h('option', { text: snapLabel(s), attrs: { value: String(s) } }));
+  snapSel.addEventListener('change', () => { prefs.snap = Number(snapSel.value); apply(); });
+  const ghostBox = h('input', { attrs: { type: 'checkbox', 'aria-label': 'Brush ghost' } });
+  ghostBox.addEventListener('change', () => { prefs.ghost = ghostBox.checked; apply(); });
+  const notesBox = h('input', { attrs: { type: 'checkbox', 'aria-label': 'Note pins' } });
+  notesBox.addEventListener('change', () => { prefs.notes = notesBox.checked; apply(); });
   el.append(
     h('label', { className: 'amp-row', title: 'Shift+G' }, h('span', { text: 'Grid' }), gridBox),
     h('label', { className: 'amp-row' }, h('span', { text: 'Grid opacity' }), alpha),
     h('label', { className: 'amp-row', title: 'M' }, h('span', { text: 'Minimap' }), miniBox),
+    h('label', { className: 'amp-row', title: 'Snap for trigger zone sizes and teleport ends (Shift+S cycles; hold Shift while dragging to flip it)' }, h('span', { text: 'Snap' }), snapSel),
+    h('label', { className: 'amp-row', title: 'Show the brush faintly under the pointer before placing' }, h('span', { text: 'Brush ghost' }), ghostBox),
+    h('label', { className: 'amp-row', title: 'Show your note pins on the map' }, h('span', { text: 'Note pins' }), notesBox),
   );
   const kinds = h('div', { className: 'amp-row amp-kinds' });
   const kindButtons = VIEW_KINDS.map((k) => {
@@ -173,6 +188,9 @@ export function viewPanel(editor: AmpEditor, prefs: ViewPrefs, save: (p: ViewPre
       gridBox.checked = prefs.grid;
       if (document.activeElement !== alpha) alpha.value = String(prefs.gridAlpha);
       miniBox.checked = mini.on;
+      if (document.activeElement !== snapSel) snapSel.value = String(prefs.snap);
+      ghostBox.checked = prefs.ghost;
+      notesBox.checked = prefs.notes;
       readout.textContent = zoomText(editor.camera.zoom);
       paintKinds();
     },

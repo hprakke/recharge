@@ -19,6 +19,8 @@ export interface EditorState {
   multi?: Array<{ layer: string; key: string }>;
   /** The course (number) the next gate goes to; 0: none yet. */
   course?: number;
+  /** B2: the snap step (level units) for off-grid values like a trigger zone's size; 0: off. */
+  snap?: number;
 }
 
 export interface PointerInfo {
@@ -50,6 +52,8 @@ export interface ToolApi {
   setLayer(id: string): void;
   /** Switch tool by id. */
   setTool(id: string): void;
+  /** B4: ask the page for a note pinned at a cell (the Note tool). */
+  requestNote?(at: Cell): void;
 }
 
 export interface Tool {

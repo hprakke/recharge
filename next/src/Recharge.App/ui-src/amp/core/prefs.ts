@@ -7,6 +7,7 @@
  *   A2  minimap on/off
  */
 import type { DraftStore } from './autosave.js';
+import { DEFAULT_SNAP, SNAP_STEPS } from './snap.js';
 
 export const PREFS_KEY = 'amp.view';
 export const RECENT_KEY = 'amp.recent';
@@ -20,8 +21,9 @@ export const VIEW_KINDS: Array<{ id: string; label: string; layers: string[] }> 
   { id: 'movers', label: 'Movers', layers: ['movers'] },
 ];
 
-export interface ViewPrefs { grid: boolean; gridAlpha: number; minimap: boolean; hidden: string[] }
-export const DEFAULT_PREFS = (): ViewPrefs => ({ grid: true, gridAlpha: 1, minimap: false, hidden: [] });
+/** `snap` (B2): the snap step for off-grid values (0 off); `ghost` (B5): the brush ghost under the pointer; `notes` (B4): note pins shown. */
+export interface ViewPrefs { grid: boolean; gridAlpha: number; minimap: boolean; hidden: string[]; snap: number; ghost: boolean; notes: boolean }
+export const DEFAULT_PREFS = (): ViewPrefs => ({ grid: true, gridAlpha: 1, minimap: false, hidden: [], snap: DEFAULT_SNAP, ghost: true, notes: true });
 
 const clamp01 = (n: number): number => Math.max(0, Math.min(1, n));
 
@@ -35,6 +37,9 @@ export function readPrefs(store: DraftStore): ViewPrefs {
     gridAlpha: typeof raw.gridAlpha === 'number' && Number.isFinite(raw.gridAlpha) ? clamp01(raw.gridAlpha) : d.gridAlpha,
     minimap: typeof raw.minimap === 'boolean' ? raw.minimap : d.minimap,
     hidden: Array.isArray(raw.hidden) ? raw.hidden.filter((k): k is string => typeof k === 'string' && VIEW_KINDS.some((v) => v.id === k)) : [],
+    snap: SNAP_STEPS.includes(raw.snap as (typeof SNAP_STEPS)[number]) ? (raw.snap as number) : d.snap,
+    ghost: typeof raw.ghost === 'boolean' ? raw.ghost : d.ghost,
+    notes: typeof raw.notes === 'boolean' ? raw.notes : d.notes,
   };
 }
 

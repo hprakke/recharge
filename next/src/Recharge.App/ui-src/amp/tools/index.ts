@@ -10,17 +10,19 @@ import { rectangle } from './rectangle.js';
 import { select } from './select.js';
 import { ellipseFillTool, ellipseTool, frameTool, lineTool } from './shapes.js';
 import { replaceTool } from './replace.js';
+import { measureTool } from './measure.js';
+import { noteTool } from './note.js';
 import type { Tool } from './types.js';
 
 // Group the existing tools (the shape and replace tools carry their own group).
-select.group = 'Select'; pick.group = 'Select';
+select.group = 'Select'; pick.group = 'Select'; measureTool.group = 'Select'; noteTool.group = 'Select';
 paint.group = 'Draw'; erase.group = 'Draw'; fill.group = 'Draw';
 rectangle.group = 'Shapes';
 arrowTool.group = 'Paths'; zipPathTool.group = 'Paths';
 startGate.group = endGate.group = resetGate.group = spawnPoint.group = extraSpawn.group = 'Course';
 
 export const TOOLS: Tool[] = [
-  select, pick,
+  select, pick, measureTool, noteTool,
   paint, erase, fill, replaceTool,
   rectangle, frameTool, lineTool, ellipseTool, ellipseFillTool,
   arrowTool, zipPathTool,

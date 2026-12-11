@@ -25,6 +25,11 @@ import { exportFileName, exportSize } from '../amp/core/minimap.js';
 import { mapBounds } from '../amp/model.js';
 import { renderPreviewCanvas } from '../amp/preview.js';
 import { chatBox, historyPanel, minimap, openShortcutSheet, startScreen, statsPanel, viewPanel } from '../amp/ui/extras.js';
+import { mapInfoPanel, notesPanel, openNoteDialog, playtestPanel, selectSimilar, selectionPanel, versionsPanel } from '../amp/ui/workbench.js';
+import { addNote, editNote, moveNotes, noteAt, readNotes, removeNote, writeNotes, type Note } from '../amp/core/notes.js';
+import { moveVersions, pushVersion, readVersions, type Version } from '../amp/core/versions.js';
+import { clearBest, moveBest, readBest, recordFinish, timedCourse } from '../amp/sim/besttimes.js';
+import { nextSnap, snapLabel } from '../amp/core/snap.js';
 
 // The Amplifier is beta-only for now: on the stable channel it shows a "coming soon" dialog instead of opening.
 // Fails open (editor shown) if the channel can't be read, so beta is never blocked by a transient error.
@@ -151,11 +156,63 @@ export const ampPage: PageModule = {
     const view = viewPanel(editor, prefs, (p) => writePrefs(store, p), mini);
     const stats = statsPanel(editor);
     const hist = historyPanel(editor);
+    const say = (text: string, error = false): void => { status.textContent = text; if (error) toast(text, 'error'); };
+    const selPanel = selectionPanel(editor, say);
+    // B4: note pins, kept in local storage by map folder (never in the map file)
+    const setNotes = (list: Note[]): void => { editor.notes = list; if (!special) writeNotes(store, mapId, list); editor.redraw(); refresh(); };
+    const editNoteAt = (at: { x: number; y: number }, note: Note | null): void => {
+      openNoteDialog(note, (text, color) => setNotes(note ? editNote(editor.notes, note.id, text, color) : addNote(editor.notes, at, text, color)), () => { if (note) setNotes(removeNote(editor.notes, note.id)); });
+    };
+    editor.notes = special ? [] : readNotes(store, mapId);
+    editor.onNoteRequest = (at) => editNoteAt(at, noteAt(editor.notes, at));
+    const notesP = notesPanel(editor, (n) => editNoteAt({ x: n.x, y: n.y }, n), (id) => setNotes(removeNote(editor.notes, id)));
+    const info = mapInfoPanel(editor, atlas, () => currentUser()?.username ?? editor.map.authors[0] ?? '', () => markDirty());
+    // B7: best times per course, by map folder
+    const bestNow = (): { course: string | null; frames: number | null } => {
+      const course = timedCourse(editor.map);
+      return { course, frames: course && !special ? readBest(store, mapId)[course] ?? null : null };
+    };
+    editor.onFinish = (frames) => {
+      const course = timedCourse(editor.map);
+      if (!course || special) return;
+      const r = recordFinish(store, mapId, course, frames);
+      editor.playtest.best = r.best;
+      editor.playtest.newBest = r.improved && r.previous !== null;
+      if (r.improved) status.textContent = 'New best: ' + (frames / 60).toFixed(2) + 's';
+      refresh();
+    };
+    const play = playtestPanel(editor, { best: bestNow, clearBest: () => { const c = timedCourse(editor.map); if (c) clearBest(store, mapId, c); editor.playtest.best = null; refresh(); } }, (on) => { editor.heatOn = on; editor.redraw(); refresh(); });
+    // B9: the last saves of this map (read once, then updated on each save)
+    let versions: Version[] = mapId ? readVersions(store, mapId) : [];
+    const restoreVersion = (v: Version): void => {
+      modal({
+        title: 'Restore this version?',
+        body: 'Go back to the save from ' + agoText(Date.now() - v.at) + ' (' + new Date(v.at).toLocaleString() + '). What is open now is replaced and the undo history starts over; save afterwards to keep it.',
+        actions: [
+          { label: 'Cancel', kind: 'secondary' },
+          { label: 'Restore', kind: 'primary', onClick: () => {
+            try {
+              const m = fromMapJson(JSON.parse(v.map) as Record<string, unknown>);
+              for (const img of m.images) { const had = editor.map.images.find((i) => i.name === img.name); if (had) img.url = had.url; }
+              editor.setMap(m);
+              nameInput.value = m.name;
+              markDirty();
+              status.textContent = 'Restored the save from ' + agoText(Date.now() - v.at);
+            } catch (error) {
+              toast('Could not restore that version: ' + describeError(error), 'error');
+            }
+          } },
+        ],
+      });
+    };
+    const versionsP = versionsPanel(() => versions, restoreVersion);
     onEdited = () => stats.refresh();
     stats.refresh();
     const refresh = (): void => {
       tools.refresh(); picker.refresh(); rules.refresh(); layers.refresh(); backdrop.refresh(); props.refresh(); bar.refresh();
       view.refresh(); hist.refresh(); mini.refresh();
+      selPanel.refresh(); notesP.refresh(); info.refresh(); play.refresh(); versionsP.refresh();
+      if (!editor.playtest.newBest) editor.playtest.best = bestNow().frames;
       undoButton.disabled = !editor.history.canUndo;
       redoButton.disabled = !editor.history.canRedo;
     };
@@ -164,7 +221,7 @@ export const ampPage: PageModule = {
     editor.onDraw = () => mini.refresh();
 
     const side = h('div', { className: 'amp-side' }, picker.el);
-    const inspector = h('div', { className: 'amp-inspector' }, props.el, layers.el, view.el, backdrop.el, rules.el, stats.el, hist.el);
+    const inspector = h('div', { className: 'amp-inspector' }, props.el, selPanel.el, layers.el, view.el, info.el, notesP.el, play.el, backdrop.el, rules.el, stats.el, hist.el, versionsP.el);
     const top = h('div', { className: 'amp-bar' }, backButton, nameInput, undoButton, redoButton, fitButton, h('span', { className: 'amp-spacer' }), roomChip, status, coButton, loadButton, exportButton, testButton, uploadButton, saveButton, keysButton);
     const chat = chatBox((text) => { if (live?.say(text)) chat.paint(live.session.chat); });
     const stage = h('div', { className: 'amp-stage' }, canvas, mini.el, chat.el);
@@ -191,12 +248,16 @@ export const ampPage: PageModule = {
         const assets = editor.map.images
           .filter((i) => i.dirty && i.url)
           .map((i) => ({ name: i.name, b64: i.url.slice(i.url.indexOf(',') + 1) }));
-        const result = await call<SaveResult>('amp.save', { ...(mapId ? { id: mapId } : {}), name, map: JSON.stringify(toMapJson(editor.map)), ...(assets.length ? { assets } : {}) });
+        const json = JSON.stringify(toMapJson(editor.map));
+        const result = await call<SaveResult>('amp.save', { ...(mapId ? { id: mapId } : {}), name, map: json, ...(assets.length ? { assets } : {}) });
         for (const i of editor.map.images) i.dirty = false;
         if (!mapId) window.history.replaceState(null, '', '#/amp/' + encodeURIComponent(result.id));
         clearDraft(store, mapId);
+        // a first save (or a save into another folder): the notes, best times and versions follow the map
+        if (mapId !== result.id && !special) { moveNotes(store, mapId, result.id); moveBest(store, mapId, result.id); if (mapId) moveVersions(store, mapId, result.id); }
         mapId = result.id;
         clearDraft(store, mapId);
+        if (!special) versions = pushVersion(store, mapId, { at: Date.now(), name, map: json });
         rememberRecent(store, { id: mapId, name, at: Date.now() });
         clearPreviewCache();
         dirty = false;
@@ -290,6 +351,8 @@ export const ampPage: PageModule = {
       // leaving on purpose: a draft is not a crash to recover from
       dirty = false;
       clearDraft(store, mapId);
+      // a map never saved takes its notes and best times with it (the next new map starts clean)
+      if (!mapId && !special) { writeNotes(store, null, []); clearBest(store, null); }
       go('#/library?kind=maps');
     });
 
@@ -351,6 +414,7 @@ export const ampPage: PageModule = {
         else if (k === 'x') { e.preventDefault(); copy(true); }
         else if (k === 'v') { e.preventDefault(); paste(); }
         else if (k === 'd') { e.preventDefault(); const n = editor.duplicate(); if (!n) toast('Select something to duplicate first.', 'error'); }
+        else if (k === 'a' && e.shiftKey) { e.preventDefault(); say(selectSimilar(editor)); }
         return;
       }
       if (e.altKey) return;
@@ -364,8 +428,10 @@ export const ampPage: PageModule = {
       if (k === 'f') { if (!playing) editor.fit(); return; }
       if (k === '[') { editor.setSize(editor.state.size - 1); return; }
       if (k === ']') { editor.setSize(editor.state.size + 1); return; }
-      if (k === ',') { editor.rotate(1); return; }
-      if (k === '.') { editor.rotate(-1); return; }
+      if (k === ',') { const why = editor.rotate(1); if (why) say(why, true); return; }
+      if (k === '.') { const why = editor.rotate(-1); if (why) say(why, true); return; }
+      if (k === 'h') { const why = editor.flip(e.shiftKey ? 'y' : 'x'); if (why) say(why, true); return; }
+      if (e.shiftKey && k === 's') { prefs.snap = nextSnap(prefs.snap); editor.state.snap = prefs.snap; writePrefs(store, prefs); say('Snap: ' + snapLabel(prefs.snap)); refresh(); return; }
       const hit = TOOLS.find((x) => x.hotkey.toLowerCase() === k);
       if (hit) editor.setTool(hit.id);
     };

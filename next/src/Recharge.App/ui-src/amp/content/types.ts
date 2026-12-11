@@ -74,6 +74,8 @@ export interface ContentType {
   options(value: unknown, ctx?: OptionCtx): OptionDef[];
   /** Turn a value a quarter turn counter-clockwise (when it can turn). */
   rotate?(value: unknown, by: number): unknown;
+  /** B3: mirror a value left-right (`x`) or up-down (`y`), when it has a direction or a flip of its own. */
+  flip?(value: unknown, axis: 'x' | 'y'): unknown;
   /** Draw the stored value of cell (x, y) into the square at (sx, sy) of side `size`; `dl` is the data layer it lives in. */
   draw(env: DrawEnv, map: AmpMap, x: number, y: number, value: unknown, sx: number, sy: number, size: number, dl: string): void;
   /** Write the layers into a file being saved. */
