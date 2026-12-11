@@ -40,14 +40,14 @@ Same rules as rounds 1–2 (local only, no live writes, no game runs, tests for 
 - [x] K10. Draft per conversation survives switching (extend community draft to DMs/channels)
 
 ## In-game (M) — build + stage, in-game check pending the user
-- [ ] M1. Practice mode: save/load position at checkpoint (single player only; off in multiplayer)
-- [ ] M2. Speedrun: per-course personal best table overlay (toggle key)
-- [ ] M3. Multiplayer: name tags fade with distance + toggle
-- [ ] M4. Multiplayer: quick chat phrases on number keys while holding a modifier
-- [ ] M5. Tag mode (one "it", touch to pass, longest not-it wins) on the existing mode framework
-- [ ] M6. Round results screen: MVP per mode (most tags, hill time, fastest lap)
-- [ ] M7. Input display overlay (keys pressed) for speedrunners, toggle
-- [ ] M8. Configurable key bindings for the Recharge multiplayer keys (file-based, read on load), resolving the B/V/Y/N/Tab clash risk
+- [=] M1. Practice mode: save/load position at checkpoint (single player only; off in multiplayer) (round 2 I5: F5/F9, off in lobbies)
+- [x] M2. Speedrun: per-course personal best table overlay (toggle key)
+- [x] M3. Multiplayer: name tags fade with distance + toggle
+- [x] M4. Multiplayer: quick chat phrases on number keys while holding a modifier
+- [=] M5. Tag mode (one "it", touch to pass, longest not-it wins) on the existing mode framework (round 1 #37)
+- [x] M6. Round results screen: MVP per mode (most tags, hill time, fastest lap)
+- [x] M7. Input display overlay (keys pressed) for speedrunners, toggle
+- [x] M8. Configurable key bindings for the Recharge multiplayer keys (file-based, read on load), resolving the B/V/Y/N/Tab clash risk
 
 ## Shell (N)
 - [=] N1. Settings: export / import all settings as a file (uses prefsTools backup) (Settings > Appearance already has Export / Import)
