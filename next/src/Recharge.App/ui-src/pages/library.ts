@@ -10,7 +10,7 @@ import { skeletonCards } from '../components/skeleton.js';
 import { button } from '../components/button.js';
 import { cardGrid } from '../components/cardGrid.js';
 import { emptyState, errorState } from '../components/emptyState.js';
-import { itemCard, selectableCard, setCellSelected, imagesSettled } from '../components/itemCard.js';
+import { favouriteButton, itemCard, KIND_ICON, selectableCard, setCellSelected, imagesSettled } from '../components/itemCard.js';
 import { call } from '../bridge.js';
 import { toast } from '../components/toast.js';
 import { uploadsView } from '../account/uploads.js';
@@ -22,7 +22,13 @@ import { clearCache, loadInstalled, loadKind, onHubChange, peekInstalled, peekKi
 import { perfRouteData } from '../perf.js';
 import { matchesElsewhere, matchesStatus, readStatus, statusCounts, STATUS_FILTERS, STATUS_LABEL, tabForKey, type StatusFilter } from '../lib/libraryNav.js';
 import {
-  actionsOf, annotate, HUB_BASE, installedItems, KINDS, KIND_LABEL, isEmbeddedMod, matchesQuery, setItemBase, SORTS, sortItems, updatesOf,
+  DENSITIES, DENSITY_KEY, FAV_KEY, gridStep, hasTag, LAYOUTS, LAYOUT_KEY, matchesAuthor, moreByAuthor, pickRandom, pushRecent, queuePlan,
+  readChoice, readList, readTabSorts, RECENT_KEY, safeStore, sortForTab, TAB_SORT_KEY, toggleFavourite, topTags, writeList,
+  type Density, type Layout,
+} from '../lib/libraryNav.js';
+import { icon } from '../icons.js';
+import {
+  actionsOf, annotate, HUB_BASE, installedItems, itemRoute, KINDS, KIND_LABEL, isEmbeddedMod, matchesQuery, setItemBase, SORTS, sortItems, updatesOf,
   type InstalledData, type Item, type Kind, type Lists, type Sort,
 } from '../lib/library.js';
 
@@ -30,7 +36,11 @@ import {
 type Group = 'all' | 'maps' | 'mods' | 'skins' | 'games' | 'backgrounds';
 type View = 'installed' | 'browse' | 'updates' | 'uploads';
 /** view null = not chosen yet: Installed when this kind has anything installed, else Browse. */
-type State = { kind: Group; view: View | null; show: 'all' | Kind; status: StatusFilter; sort: Sort; q: string };
+type State = {
+  kind: Group; view: View | null; show: 'all' | Kind; status: StatusFilter; sort: Sort; q: string;
+  /** Only starred items; only this author's items; only items whose description carries this #tag. */
+  fav: boolean; author: string; tag: string;
+};
 
 interface GroupInfo { label: string; icon: string; kinds: Kind[]; views: View[]; empty: string }
 const GROUPS: Record<Group, GroupInfo> = {
@@ -45,11 +55,30 @@ const GROUPS: Record<Group, GroupInfo> = {
 };
 const GROUP_IDS = Object.keys(GROUPS) as Group[];
 const VIEW_LABEL: Record<View, string> = { installed: 'Installed', browse: 'Browse', updates: 'Updates', uploads: 'Your uploads' };
-const SORT_LABEL: Record<Sort, string> = { new: 'Newest', updated: 'Recently updated', name: 'Name A–Z', popular: 'Popular' };
+const SORT_LABEL: Record<Sort, string> = { new: 'Newest', updated: 'Recently updated', name: 'Name A–Z', author: 'Author A–Z', popular: 'Popular' };
 
 let uploads: { element: HTMLElement; ready: Promise<void>; filter(query: string): void; reload(): void } | null = null;
 
-const DEFAULT_STATE: State = { kind: 'maps', view: null, show: 'all', status: 'any', sort: 'new', q: '' };
+const DEFAULT_STATE: State = { kind: 'maps', view: null, show: 'all', status: 'any', sort: 'new', q: '', fav: false, author: '', tag: '' };
+
+// Library overnight: remembered layout, starred items, and the per-tab sort.
+let density: Density = 'comfortable';
+let layout: Layout = 'grid';
+let favs = new Set<string>();
+let recentHost: HTMLElement | null = null;
+/** The items last drawn (after every filter), by key: for author clicks and Surprise me. */
+let shownItems: Item[] = [];
+/** Updatable items in the current tab and search, for Update all. */
+let lastUpdatable: Item[] = [];
+let lastFavCount = 0;
+let lastTags: Array<{ tag: string; count: number }> = [];
+let lastSurprise: Item | undefined;
+
+function rememberSort(group: Group, sort: Sort): void {
+  const store = safeStore();
+  if (!store) return;
+  try { store.setItem(TAB_SORT_KEY, JSON.stringify({ ...readTabSorts(store), [group]: sort })); } catch { /* just not remembered */ }
+}
 
 /** The list state last shown, so a detail panel opens over the same list. */
 let lastList: State = { ...DEFAULT_STATE };
@@ -72,14 +101,19 @@ let detail: Detail | null = null;
 let renderTimer = 0;
 
 // The install queue: click a card's corner check to queue it, then install them all one after the other.
-type QueueState = { state: 'queued' | 'installing' | 'installed' | 'failed'; message?: string };
+type QueueState = { state: 'queued' | 'installing' | 'installed' | 'removing' | 'removed' | 'failed'; message?: string };
 const queue = new Map<string, Item>();
 const queueState = new Map<string, QueueState>();
 let queueRunning = false;
 let queueBar: HTMLElement | null = null;
 const itemKey = (item: Item): string => item.kind + ':' + item.id;
 const gameFound = (): boolean => !installed || !!installed.game;
-const canQueue = (item: Item): boolean => state.view === 'browse' && actionsOf(item, gameFound()).canInstall;
+/** Browse cards can be selected to install or update them, or (installed ones) to remove several at once. */
+const canQueue = (item: Item): boolean => {
+  if (state.view !== 'browse') return false;
+  const actions = actionsOf(item, gameFound());
+  return actions.canInstall || actions.canRemove;
+};
 const painted = new Map<HTMLElement, string>();
 
 function emptyLists(): Lists {
@@ -96,7 +130,8 @@ export function readState(route: ParsedRoute, fallback: State): State {
   const kind: Group = (GROUP_IDS as string[]).includes(rawKind) ? (rawKind as Group) : rawKind === 'playlists' ? 'backgrounds' : base.kind;
   const rawView = route.query.view || (route.query.mode === 'discover' ? 'browse' : route.query.mode) || (route.isPanel ? base.view || '' : '');
   const view = (GROUPS[kind].views as string[]).includes(rawView) || rawView === 'uploads' ? (rawView as View) : null;
-  const sort = route.query.sort || base.sort;
+  // No sort in the address: the tab's remembered sort (#L11).
+  const sort = route.query.sort || (route.isPanel ? base.sort : sortForTab(readTabSorts(safeStore()), kind, SORTS, 'new'));
   const show = route.query.show || (rawKind === 'playlists' ? 'playlists' : base.show);
   return {
     kind,
@@ -105,6 +140,9 @@ export function readState(route: ParsedRoute, fallback: State): State {
     status: route.isPanel && !route.query.status ? base.status : readStatus(route.query.status),
     sort: (SORTS as string[]).includes(sort) ? (sort as Sort) : 'new',
     q: route.isPanel ? base.q : route.query.q || '',
+    fav: route.isPanel && !route.query.fav ? base.fav : route.query.fav === '1',
+    author: route.isPanel && !route.query.author ? base.author : route.query.author || '',
+    tag: route.isPanel && !route.query.tag ? base.tag : (route.query.tag || '').toLowerCase(),
   };
 }
 
@@ -113,6 +151,9 @@ function queryFor(value: State): Query {
   if (value.view) query.view = value.view;
   if (value.show !== 'all') query.show = value.show;
   if (value.status !== 'any') query.status = value.status;
+  if (value.fav) query.fav = '1';
+  if (value.author) query.author = value.author;
+  if (value.tag) query.tag = value.tag;
   if (value.q) query.q = value.q;
   return query;
 }
@@ -312,7 +353,10 @@ function renderBar(shown: number): void {
   }
   const info = GROUPS[state.kind];
   const view = currentView();
-  paintInto(filtersHost, [state.kind, view, state.show, state.status, state.sort, shown, Object.values(lastStatusCounts).join(',')].join('|'), () => [
+  const updatable = queueRunning ? 0 : lastUpdatable.length;
+  const signature = [state.kind, view, state.show, state.status, state.sort, shown, Object.values(lastStatusCounts).join(','),
+    state.fav, lastFavCount, updatable, density, layout].join('|');
+  paintInto(filtersHost, signature, () => [
     info.views.length > 1
       ? tabs(info.views.map((v) => ({ value: v, label: VIEW_LABEL[v] })), {
         value: view,
@@ -324,9 +368,20 @@ function renderBar(shown: number): void {
       : statusChips(),
     h('div', { className: 'filter-spacer' }),
     h('span', { className: 'filter-count', text: shown + (shown === 1 ? ' item' : ' items') }),
+    // Every pending update in this tab, through the same queue runner as the cards (#L7).
+    ...(updatable > 0
+      ? [button('Update all (' + updatable + ')', {
+          kind: 'primary', icon: 'refresh', title: 'Update every item in this tab that has a newer version',
+          onClick: () => void runItems(lastUpdatable.slice()),
+        })]
+      : []),
+    ...(state.kind === 'maps'
+      ? [button('Surprise me', { kind: 'ghost', icon: 'sparkles', title: 'Open a random map from this list', onClick: surpriseMe })]
+      : []),
+    layoutToggles(),
     selectControl(
       SORTS.map((sort) => ({ value: sort, label: SORT_LABEL[sort] })),
-      { label: 'Sort', value: state.sort, onChange: (value) => { state.sort = value as Sort; syncRoute(); } }
+      { label: 'Sort', value: state.sort, onChange: (value) => { state.sort = value as Sort; rememberSort(state.kind, state.sort); syncRoute(); } }
     ),
     actionsHost as HTMLElement,
   ]);
@@ -364,33 +419,64 @@ function renderQueueBar(): void {
   const items = Array.from(queue.values());
   queueBar.hidden = items.length === 0;
   if (items.length === 0) { queueBar.replaceChildren(); return; }
-  const updates = items.filter((item) => item.status === 'update').length;
-  const installs = items.length - updates;
+  // Selected items split into what can be installed or updated, and what can be removed (#L9).
+  const plan = queuePlan(items, (item) => actionsOf(item, gameFound()));
+  const installs = plan.install.length;
+  const updates = plan.update.length;
   const parts = [installs > 0 ? 'Install ' + installs : '', updates > 0 ? 'Update ' + updates : ''].filter(Boolean).join(' · ');
-  const done = items.filter((item) => ['installed', 'failed'].includes(queueState.get(itemKey(item))?.state || '')).length;
-  queueBar.replaceChildren(
+  const done = items.filter((item) => ['installed', 'removed', 'failed'].includes(queueState.get(itemKey(item))?.state || '')).length;
+  const nodes: Node[] = [
     h('span', { className: 'queue-count', text: queueRunning ? 'Working: ' + done + ' of ' + items.length : items.length + ' selected' }),
     h('div', { className: 'filter-spacer' }),
     button('Clear', { kind: 'ghost', disabled: queueRunning, onClick: clearQueue }),
-    button(queueRunning ? 'Installing…' : parts, { kind: 'primary', icon: 'download', disabled: queueRunning, onClick: () => void runItems(Array.from(queue.values())) })
-  );
+  ];
+  if (plan.remove.length > 0) nodes.push(removeButton(plan.remove));
+  if (parts || queueRunning) {
+    nodes.push(button(queueRunning ? 'Working…' : parts, {
+      kind: 'primary', icon: 'download', disabled: queueRunning, onClick: () => void runItems(plan.install.concat(plan.update)),
+    }));
+  }
+  queueBar.replaceChildren(...nodes);
 }
 
-/** Installs the given items (the queue, or one card's button) one item at a time, then reloads what is installed once. Failed items stay selected so they can be retried. */
-async function runItems(items: Item[]): Promise<void> {
+/** "Remove N": a second click within 4 s confirms (a backup of each item is kept, as with the detail panel's Remove). */
+function removeButton(items: Item[]): HTMLButtonElement {
+  const label = 'Remove ' + items.length;
+  let confirming = false;
+  const remove = button(label, { kind: 'danger', icon: 'x', disabled: queueRunning, title: 'Remove the selected installed items (a backup is kept)' });
+  remove.addEventListener('click', () => {
+    const text = remove.querySelector('span');
+    if (!confirming) {
+      confirming = true;
+      if (text) text.textContent = 'Click again to remove ' + items.length;
+      window.setTimeout(() => { confirming = false; if (text) text.textContent = label; }, 4000);
+      return;
+    }
+    void runItems(items, true);
+  });
+  return remove;
+}
+
+/**
+ * Installs (or, with remove, removes) the given items - the queue, one card's button, or Update all - one item at a time,
+ * then reloads what is installed once. Failed items stay selected so they can be retried.
+ */
+async function runItems(items: Item[], remove = false): Promise<void> {
   if (queueRunning || items.length === 0) return;
   queueRunning = true;
   const token = generation;
+  const doneState = remove ? 'removed' : 'installed';
   for (const item of items) queueState.set(itemKey(item), { state: 'queued' });
   render();
   let ok = 0;
   for (const item of items) {
     const key = itemKey(item);
-    queueState.set(key, { state: 'installing' });
+    queueState.set(key, { state: remove ? 'removing' : 'installing' });
     render();
     try {
-      await call(item.status === 'update' ? 'library.update' : 'library.install', { kind: item.kind, id: item.id, ...(item.kind === 'maps' ? { otherNames: (lists.maps || []).map((m) => m.name) } : {}) });
-      queueState.set(key, { state: 'installed' });
+      const command = remove ? 'library.remove' : item.status === 'update' ? 'library.update' : 'library.install';
+      await call(command, { kind: item.kind, id: item.id, ...(item.kind === 'maps' ? { otherNames: (lists.maps || []).map((m) => m.name) } : {}) });
+      queueState.set(key, { state: doneState });
       ok += 1;
     } catch (error) {
       queueState.set(key, { state: 'failed', message: describeError(error) });
@@ -400,10 +486,11 @@ async function runItems(items: Item[]): Promise<void> {
   queueRunning = false;
   clearCache();
   await fetchInstalled(true);
-  for (const item of items) if (queueState.get(itemKey(item))?.state === 'installed') queue.delete(itemKey(item));
-  for (const item of items) if (queueState.get(itemKey(item))?.state === 'installed' || !queue.has(itemKey(item))) queueState.delete(itemKey(item));
+  for (const item of items) if (queueState.get(itemKey(item))?.state === doneState) queue.delete(itemKey(item));
+  for (const item of items) if (queueState.get(itemKey(item))?.state === doneState || !queue.has(itemKey(item))) queueState.delete(itemKey(item));
   const failed = items.length - ok;
-  toast(failed ? ok + ' installed, ' + failed + ' failed' : (ok === 1 ? '1 item installed' : ok + ' items installed'), failed ? 'error' : 'success');
+  const verb = remove ? 'removed' : 'installed';
+  toast(failed ? ok + ' ' + verb + ', ' + failed + ' failed' : (ok === 1 ? '1 item ' + verb : ok + ' items ' + verb), failed ? 'error' : 'success');
   if (token === generation) render(); else renderQueueBar();
 }
 
@@ -428,7 +515,106 @@ function statusChips(): HTMLElement {
     });
     row.appendChild(chip);
   }
+  // Favourites (#L1): a toggle that combines with the status above, shown once anything here is starred.
+  if (lastFavCount > 0 || state.fav) {
+    const chip = h('button', {
+      className: 'status-chip status-chip-fav' + (state.fav ? ' is-on' : ''),
+      attrs: { type: 'button', 'aria-pressed': state.fav ? 'true' : 'false', title: 'Only show starred items' },
+    });
+    chip.appendChild(h('span', { text: '★ Favourites' }));
+    chip.appendChild(h('span', { className: 'status-chip-count', text: String(lastFavCount) }));
+    chip.addEventListener('click', () => { state.fav = !state.fav; syncRoute(); });
+    row.appendChild(chip);
+  }
   return row;
+}
+
+/** Compact / comfortable density (#L3) and list / grid layout (#L4), both remembered. */
+function layoutToggles(): HTMLElement {
+  const wrap = h('div', { className: 'lib-toggles', attrs: { role: 'group', 'aria-label': 'Layout' } });
+  const toggle = (label: string, title: string, on: boolean, flip: () => void): HTMLElement => {
+    const b = h('button', { className: 'lib-toggle' + (on ? ' is-on' : ''), text: label, attrs: { type: 'button', title, 'aria-pressed': on ? 'true' : 'false' } });
+    b.addEventListener('click', flip);
+    return b;
+  };
+  wrap.append(
+    toggle('Compact', 'Smaller cards, more on screen', density === 'compact', () => {
+      density = density === 'compact' ? 'comfortable' : 'compact';
+      safeStore()?.setItem(DENSITY_KEY, density);
+      render();
+    }),
+    toggle('List', 'Show rows instead of cards', layout === 'list', () => {
+      layout = layout === 'list' ? 'grid' : 'list';
+      safeStore()?.setItem(LAYOUT_KEY, layout);
+      render();
+    })
+  );
+  return wrap;
+}
+
+/** Opens a random map from the list as it is filtered now (#L12). */
+function surpriseMe(): void {
+  const maps = shownItems.filter((item) => item.kind === 'maps');
+  const pick = pickRandom(maps, Math.random, lastSurprise);
+  if (!pick) { toast('No maps in this list to pick from.', 'info'); return; }
+  lastSurprise = pick;
+  go(itemRoute(pick));
+}
+
+/** Every card sits in a cell with a favourite star (#L1); selectable cards already have one. */
+function withFavStar(card: HTMLElement, item: Item): HTMLElement {
+  const key = itemKey(item);
+  let cell = card;
+  if (!card.classList.contains('item-cell')) {
+    cell = h('div', { className: 'item-cell' }, card);
+    cell.dataset.key = key;
+  }
+  cell.appendChild(favouriteButton(item.name, favs.has(key), () => {
+    const on = toggleFavourite(key);
+    if (on) favs.add(key); else favs.delete(key);
+    // Unstarring under the Favourites filter takes the card away; otherwise only the chip count changes.
+    if (state.fav && !on) render();
+    else { lastFavCount += on ? 1 : -1; renderBar(shownItems.length); }
+    return on;
+  }));
+  return cell;
+}
+
+/** The last 8 opened items, newest first, as small links above the list (#L2). Hidden while searching or filtering. */
+function renderRecent(): void {
+  if (!recentHost) return;
+  const filtering = state.q || state.author || state.tag || state.fav || state.view === 'uploads';
+  const found = filtering ? [] : readList(safeStore(), RECENT_KEY).map((key) => {
+    const at = key.indexOf(':');
+    return at > 0 ? lookup(key.slice(0, at), key.slice(at + 1)) : null;
+  }).filter((item): item is Item => !!item);
+  const signature = found.map(itemKey).join('|');
+  if (painted.get(recentHost) === signature) return;
+  painted.set(recentHost, signature);
+  recentHost.hidden = found.length === 0;
+  if (found.length === 0) { recentHost.replaceChildren(); return; }
+  const row = h('div', { className: 'recent-row' });
+  for (const item of found) {
+    const link = h('a', { className: 'recent-chip kind-' + item.kind, attrs: { href: itemRoute(item), title: item.name } });
+    link.appendChild(icon(KIND_ICON[item.kind], 16));
+    link.appendChild(h('span', { className: 'recent-name', text: item.name }));
+    row.appendChild(link);
+  }
+  recentHost.replaceChildren(h('span', { className: 'recent-label', text: 'Recently viewed' }), row);
+}
+
+function recordRecent(item: Item): void {
+  const store = safeStore();
+  writeList(store, RECENT_KEY, pushRecent(readList(store, RECENT_KEY), itemKey(item)));
+}
+
+/** A removable chip for an active author or tag filter. */
+function filterChip(label: string, onRemove: () => void): HTMLElement {
+  const chip = h('button', { className: 'filter-chip', attrs: { type: 'button', title: 'Remove this filter' } });
+  chip.appendChild(h('span', { text: label }));
+  chip.appendChild(icon('x', 14));
+  chip.addEventListener('click', onRemove);
+  return chip;
 }
 
 /** A tag naming the kind, for cards in the All tab. */
@@ -441,7 +627,9 @@ function withKindTag(card: HTMLElement, item: Item): HTMLElement {
 
 function chooseKind(kind: Group): void {
   if (kind === state.kind && state.view !== 'uploads') return;
-  state = { ...state, kind, view: GROUPS[kind].views.length === 1 ? GROUPS[kind].views[0] : null, show: 'all' };
+  // Each tab keeps the sort last chosen in it (#L11).
+  const sort = sortForTab(readTabSorts(safeStore()), kind, SORTS, 'new');
+  state = { ...state, kind, view: GROUPS[kind].views.length === 1 ? GROUPS[kind].views[0] : null, show: 'all', sort };
   syncRoute();
 }
 
@@ -467,6 +655,19 @@ function renderSummary(): void {
       });
       summary.appendChild(hint);
     }
+  }
+  // Active author (#L6) and tag (#L13) filters, each removable; otherwise the most used #tags here, one click to filter.
+  if (state.author) summary.appendChild(filterChip('By ' + state.author, () => { state.author = ''; syncRoute(); }));
+  if (state.tag) summary.appendChild(filterChip('#' + state.tag, () => { state.tag = ''; syncRoute(); }));
+  else if (lastTags.length > 0) {
+    const row = h('span', { className: 'tag-chips', attrs: { role: 'group', 'aria-label': 'Tags' } });
+    row.appendChild(h('span', { className: 'tag-chips-label', text: 'Tags' }));
+    for (const entry of lastTags) {
+      const chip = h('button', { className: 'tag-chip', text: '#' + entry.tag, attrs: { type: 'button', title: entry.count + (entry.count === 1 ? ' item' : ' items') } });
+      chip.addEventListener('click', () => { state.tag = entry.tag; syncRoute(); });
+      row.appendChild(chip);
+    }
+    summary.appendChild(row);
   }
 }
 
@@ -501,11 +702,21 @@ function render(): void {
 
   let items = modeItems().filter((item) => state.show === 'all' || item.kind === state.show);
   if (state.q) items = items.filter((item) => matchesQuery(item, state.q));
+  if (state.author) items = items.filter((item) => matchesAuthor(item, state.author));
+  lastTags = state.tag ? [] : topTags(items, 8);
+  if (state.tag) items = items.filter((item) => hasTag(item, state.tag));
   lastStatusCounts = statusCounts(items);
+  lastUpdatable = items.filter((item) => item.status === 'update' && actionsOf(item, gameFound()).canInstall);
+  lastFavCount = items.filter((item) => favs.has(itemKey(item))).length;
   items = items.filter((item) => matchesStatus(item, state.status));
+  if (state.fav) items = items.filter((item) => favs.has(itemKey(item)));
   items = sortItems(items, state.sort);
+  shownItems = items;
   renderBar(items.length);
   renderSummary();
+  renderRecent();
+  host.classList.toggle('is-compact', density === 'compact');
+  host.classList.toggle('is-rows', layout === 'list');
 
   const loading = loadingNow();
   const nodes: Node[] = [];
@@ -528,18 +739,19 @@ function render(): void {
   if (items.length > 0) {
     nodes.push(cardGrid(items, (item) => {
       const key = itemKey(item);
-      if (!canQueue(item) && !queue.has(key)) return withKindTag(itemCard(item), item);
-      return withKindTag(selectableCard(item, {
+      if (!canQueue(item) && !queue.has(key)) return withFavStar(withKindTag(itemCard(item), item), item);
+      return withFavStar(withKindTag(selectableCard(item, {
         key,
         selected: queue.has(key),
         canSelect: canQueue(item) && !queueRunning,
         state: queueState.get(key)?.state,
         message: queueState.get(key)?.message,
         onToggle: () => toggleQueued(item),
-        onInstall: () => void runItems([item]),
+        // the corner install button only for what can be installed or updated (removable items can be selected too)
+        onInstall: actionsOf(item, gameFound()).canInstall ? () => void runItems([item]) : undefined,
         busy: queueRunning,
-      }), item);
-    }, { minWidth: 220 }));
+      }), item), item);
+    }, { minWidth: layout === 'list' ? 320 : density === 'compact' ? 160 : 220 }));
   } else if (loading) {
     nodes.push(skeletonCards(8));
   } else if (nodes.length === 0) {
@@ -550,6 +762,15 @@ function render(): void {
 }
 
 function emptyForView(): HTMLElement {
+  if (state.fav || state.author || state.tag) {
+    const what = state.fav && !state.author && !state.tag ? 'No favourites here' : 'Nothing matches these filters';
+    const body = state.fav && !state.author && !state.tag ? 'Star an item (☆ on its card) to keep it here.' : 'Nothing in ' + GROUPS[state.kind].label + ' matches the author, tag or favourites filter.';
+    return emptyState('search', what, body, {
+      label: 'Clear filters',
+      kind: 'secondary',
+      onClick: () => { state.fav = false; state.author = ''; state.tag = ''; syncRoute(); },
+    });
+  }
   if (state.status !== 'any') {
     return emptyState('search', 'Nothing ' + STATUS_LABEL[state.status].toLowerCase() + ' here', 'Nothing in ' + GROUPS[state.kind].label + ' matches this filter.', {
       label: 'Show everything',
@@ -601,10 +822,27 @@ function lookup(kind: string, id: string): Item | null {
   return installedItems(installed, lists).find((item) => item.kind === k && item.id === id) || null;
 }
 
+/** Every hub item (built-in mods left out), for "More by this author". */
+function allHubItems(): Item[] {
+  const out: Item[] = [];
+  for (const kind of KINDS) for (const item of lists[kind] || []) if (!isEmbeddedMod(item)) out.push(item);
+  return out;
+}
+
 function detailOptions(): DetailOptions {
   return {
     gameFound: !installed || !!installed.game,
     otherNames: (lists.maps || []).map((item) => item.name),
+    moreByAuthor: (item) => moreByAuthor(allHubItems(), item, 6),
+    onAuthor: (author) => {
+      state = { ...state, author, kind: 'all', view: 'browse', show: 'all', q: '', tag: '', fav: false, status: 'any' };
+      lastList = { ...state };
+      closePanel(baseRoute(state));
+    },
+    onFavourite: (item, on) => {
+      if (on) favs.add(itemKey(item)); else favs.delete(itemKey(item));
+      render();
+    },
     onChanged: (changed) => {
       // reload what is installed, then show the panel again with the new state
       clearCache();
@@ -638,9 +876,34 @@ async function showPanel(route: ParsedRoute, token: number): Promise<void> {
   detail.dispose();
   detail = item ? buildDetail(item, detailOptions()) : notFoundDetail(kind, id);
   page.setSidePanel(detail.element);
+  if (item) { recordRecent(item); renderRecent(); }
 }
 
 let unsubscribe: (() => void) | null = null;
+
+/**
+ * Once a card has focus (Tab to it), arrow keys move focus between cards and Home/End jump to the ends (#L10); Enter opens
+ * the focused card (it is a link). Not while a panel or dialog is open.
+ */
+function moveCardFocus(event: KeyboardEvent): boolean {
+  if (!listHost || !page || page.classList.contains('has-panel') || document.querySelector('.modal-overlay')) return false;
+  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.defaultPrevented) return false;
+  const cards = Array.from(listHost.querySelectorAll<HTMLElement>('.card-grid .item-card'));
+  if (cards.length === 0) return false;
+  const active = document.activeElement as HTMLElement | null;
+  const index = active ? cards.indexOf(active) : -1;
+  if (index < 0) return false;
+  // Columns: how many cards share the first row.
+  const top = cards[0].getBoundingClientRect().top;
+  let cols = 0;
+  while (cols < cards.length && Math.abs(cards[cols].getBoundingClientRect().top - top) < 2) cols += 1;
+  const next = gridStep(index, cards.length, cols, event.key);
+  if (next === null) return false;
+  event.preventDefault();
+  cards[next].focus();
+  cards[next].scrollIntoView({ block: 'nearest' });
+  return true;
+}
 
 /** Esc empties the queue (unless a panel is open: Esc closes that first). */
 function onQueueKey(event: KeyboardEvent): void {
@@ -654,6 +917,7 @@ function onQueueKey(event: KeyboardEvent): void {
       return;
     }
   }
+  if (moveCardFocus(event)) return;
   if (event.key !== 'Escape' || queue.size === 0 || queueRunning || !page || page.classList.contains('has-panel')) return;
   if ((event.target as HTMLElement | null)?.closest?.('input, textarea, select')) return;
   clearQueue();
@@ -668,6 +932,10 @@ export const libraryPage: PageModule = {
     setItemBase('#/library');
     uploads = null;
     painted.clear();
+    const store = safeStore();
+    density = readChoice(store?.getItem(DENSITY_KEY), DENSITIES);
+    layout = readChoice(store?.getItem(LAYOUT_KEY), LAYOUTS);
+    favs = new Set(readList(store, FAV_KEY));
     state = readState(route, lastList);
     // #/library?view=uploads&upload=1 (or upload=<repo url>) opens the Upload form: used by tools/snap.sh to photograph it.
     if (route.query.upload && state.view === 'uploads') {
@@ -710,6 +978,22 @@ export const libraryPage: PageModule = {
     });
     summary = h('div', { className: 'library-summary' });
     listHost = h('div', { className: 'library-list' });
+    recentHost = h('div', { className: 'library-recent', attrs: { role: 'navigation', 'aria-label': 'Recently viewed' } });
+    recentHost.hidden = true;
+    // A click on an author's name on a card filters to that author (#L6) instead of opening the card.
+    listHost.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement | null;
+      const name = target?.closest?.('.card-meta .author');
+      const cell = name?.closest<HTMLElement>('.item-cell');
+      if (!name || !cell || name.classList.contains('dim')) return;
+      const item = shownItems.find((entry) => itemKey(entry) === cell.dataset.key);
+      if (!item || !item.author) return;
+      event.preventDefault();
+      event.stopPropagation();
+      state.author = item.author;
+      syncRoute();
+    });
+    page.content.appendChild(recentHost);
     page.content.appendChild(summary);
     queueBar = h('div', { className: 'queue-bar', attrs: { role: 'region', 'aria-label': 'Install queue' } });
     queueBar.hidden = true;
@@ -744,6 +1028,8 @@ export const libraryPage: PageModule = {
     document.removeEventListener('keydown', onQueueKey);
     queueBar = null;
     page = null;
+    recentHost = null;
+    shownItems = [];
     summary = null;
     listHost = null;
     filtersHost = null;
@@ -765,6 +1051,9 @@ export const libraryPage: PageModule = {
       status: typeof value.status === 'string' ? readStatus(value.status) : state.status,
       sort: typeof value.sort === 'string' ? (value.sort as Sort) : state.sort,
       q: typeof value.q === 'string' ? value.q : state.q,
+      fav: typeof value.fav === 'boolean' ? value.fav : state.fav,
+      author: typeof value.author === 'string' ? value.author : state.author,
+      tag: typeof value.tag === 'string' ? value.tag : state.tag,
     };
     lastList = { ...state };
     setSearchText(state.q);
