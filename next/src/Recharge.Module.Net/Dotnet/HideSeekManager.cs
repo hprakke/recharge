@@ -16,12 +16,21 @@ using UnityEngine.UI;
 ///
 /// Tag (#37) reuses it: one player is "it" and a tag passes it on (no tag-backs, a short freeze for the new "it").
 /// Every client counts how long each player has been "it"; when the timer runs out the one who was "it" least wins.
+///
+/// Infection reuses it too: patient zero infects, the infected stay infected and infect others, and the last survivor
+/// wins (Recharge.Net's <see cref="Recharge.Net.InfectionRules"/>, unit tested). When the timer runs out every survivor wins.
 /// </summary>
 internal sealed class HideSeekManager
 {
 	private enum Phase { Hiding, Seeking, Over }
 
 	public bool Active { get; private set; }
+	private bool _infection;
+	private Recharge.Net.InfectionRules _inf;
+	private float _clock;
+	private readonly List<Recharge.Net.MatchEvent> _events = new List<Recharge.Net.MatchEvent>();
+	private readonly Dictionary<int, float> _lastSeen = new Dictionary<int, float>();
+	private const float LeftAfter = 6f;
 
 	private Phase _phase;
 	private float _timer;              // seconds left in the current phase
@@ -44,9 +53,16 @@ internal sealed class HideSeekManager
 	private TextMeshProUGUI _hudText;
 
 	/// <param name="localMovement">May be null at first; call <see cref="RefreshLocalMovement"/> once the player exists.</param>
-	public void Begin(int localId, Movement localMovement, int seekerId, float hideSeconds, float seekSeconds, bool tag = false)
+	public void Begin(int localId, Movement localMovement, int seekerId, float hideSeconds, float seekSeconds, bool tag = false,
+		bool infection = false, IEnumerable<int> players = null)
 	{
 		_tag = tag;
+		_infection = infection && !tag;
+		_clock = 0f;
+		_infectionResult = null;
+		_events.Clear();
+		_lastSeen.Clear();
+		_inf = _infection ? new Recharge.Net.InfectionRules((players ?? Enumerable.Empty<int>()).Append(localId), seekerId) : null;
 		_lastTagger = -1;
 		_itSeconds.Clear();
 		Active = true;
@@ -71,6 +87,20 @@ internal sealed class HideSeekManager
 	{
 		if (!Active) return;
 		if (_tagCooldown > 0f) _tagCooldown -= dt;
+		_clock += dt;
+
+		if (_infection && _phase != Phase.Over)
+		{
+			// Players who left drop out of the round, on every client alike.
+			var mgr = MpNetworkManager.Instance;
+			if (mgr != null) foreach (var p in mgr.LastSnapshotPlayers) _lastSeen[p.id] = Time.unscaledTime;
+			foreach (var id in _inf.Survivors.ToList())
+			{
+				if (id == _localId) continue;
+				if (!_lastSeen.TryGetValue(id, out var seen)) _lastSeen[id] = seen = Time.unscaledTime;
+				if (Time.unscaledTime - seen > LeftAfter) _inf.Leave(id);
+			}
+		}
 
 		if (_phase == Phase.Hiding)
 		{
@@ -85,6 +115,11 @@ internal sealed class HideSeekManager
 			{
 				foreach (var it in _seekers) _itSeconds[it] = (_itSeconds.TryGetValue(it, out var t) ? t : 0f) + dt;
 				if (_timer <= 0f) _phase = Phase.Over;
+			}
+			else if (_infection)
+			{
+				if (_timer <= 0f) _inf.TimeUp();
+				if (_inf.Over) _phase = Phase.Over;
 			}
 			else if (RemainingHiders() <= 0) { _hidersWon = false; _phase = Phase.Over; }
 			else if (_timer <= 0f) { _hidersWon = true; _phase = Phase.Over; }
@@ -104,6 +139,7 @@ internal sealed class HideSeekManager
 		{
 			if (_seekers.Contains(p.id)) continue;   // already a seeker / already caught
 			if (_tag && p.id == _lastTagger) continue; // no tag-backs
+			if (_infection && !_inf.Plays(p.id)) continue; // joined after the start: not in this round
 			double ddx = p.x - lx, ddy = p.y - ly;
 			if (ddx * ddx + ddy * ddy <= TagRadius * TagRadius)
 			{
@@ -125,7 +161,8 @@ internal sealed class HideSeekManager
 		if (target < 0) return;
 		int from = payload["from"]?.Value<int>() ?? -1;
 		ApplyTag(target, from);
-		if (!_tag && _phase == Phase.Seeking && RemainingHiders() <= 0) { _hidersWon = false; _phase = Phase.Over; }
+		if (_infection) { if (_phase == Phase.Seeking && _inf.Over) _phase = Phase.Over; }
+		else if (!_tag && _phase == Phase.Seeking && RemainingHiders() <= 0) { _hidersWon = false; _phase = Phase.Over; }
 		UpdateHud();
 	}
 
@@ -139,6 +176,14 @@ internal sealed class HideSeekManager
 			_seekers.Add(target);
 			_lastTagger = from;
 			_tagCooldown = target == _localId ? TagFreeze : TagCooldown;
+		}
+		else if (_infection)
+		{
+			// Only an infected player infects, and only someone in the round who isn't infected yet.
+			if (from < 0 || !_inf.Infect(target, from)) return;
+			_seekers.Add(target);
+			_events.Add(Recharge.Net.MatchEvent.Scored(_clock, from, target));
+			_tagCooldown = TagCooldown;
 		}
 		else
 		{
@@ -163,6 +208,30 @@ internal sealed class HideSeekManager
 		return best ?? "Nobody";
 	}
 
+	private string NameOf(int id)
+	{
+		if (id == _localId) return "You";
+		var mgr = MpNetworkManager.Instance;
+		var p = mgr?.LastSnapshotPlayers.FirstOrDefault(s => s.id == id);
+		return MpNetworkManager.SanitizeForRichText(p?.name ?? ("Player " + id));
+	}
+
+	private string _infectionResult;
+
+	// Infection's end line: the winner(s), then the match summary (D10): MVP and the longest infection streak.
+	private string InfectionResult()
+	{
+		if (_infectionResult != null) return _infectionResult;
+		int last = _inf.LastSurvivor;
+		string head = last >= 0 ? NameOf(last) + (last == _localId ? " are" : " is") + " the last survivor!"
+			: _inf.SurvivorCount > 0 ? "Survivors win!" : "Everyone got infected!";
+		var summary = Recharge.Net.MatchSummary.Build(_inf.Placements(), _events);
+		string tail = summary.Mvp >= 0 ? "MVP " + NameOf(summary.Mvp) : "";
+		if (summary.StreakHolder >= 0 && summary.LongestStreak > 1)
+			tail += (tail.Length > 0 ? " · " : "") + "best streak " + NameOf(summary.StreakHolder) + " (" + summary.LongestStreak + ")";
+		return _infectionResult = "<color=#ffd166>" + head + "</color>" + (tail.Length > 0 ? "  <size=75%>" + tail + "</size>" : "");
+	}
+
 	/// <summary>Hiders still free: the snapshot lists other players; the local player is added when it isn't a seeker.</summary>
 	private int RemainingHiders()
 	{
@@ -184,6 +253,7 @@ internal sealed class HideSeekManager
 		var ids = new List<int> { _localId };
 		var mgr = MpNetworkManager.Instance;
 		if (mgr != null) foreach (var p in mgr.LastSnapshotPlayers) ids.Add(p.id);
+		if (_infection) return _inf.Placements();
 		var places = new Dictionary<int, int>();
 		if (_tag)
 		{
@@ -254,11 +324,21 @@ internal sealed class HideSeekManager
 		bool seeker = LocalIsSeeker;
 		string role = _tag
 			? (seeker ? "<color=#ff6b6b>YOU'RE IT</color>" : "<color=#6bd1ff>RUN</color>")
+			: _infection ? (seeker ? "<color=#7dff6b>INFECTED</color>" : "<color=#6bd1ff>SURVIVOR</color>")
 			: seeker ? "<color=#ff6b6b>SEEKER</color>" : "<color=#6bd1ff>HIDER</color>";
 
 		string line;
 		switch (_phase)
 		{
+			case Phase.Hiding when _infection:
+				line = role + " — infection spreads in " + secs + "s";
+				break;
+			case Phase.Seeking when _infection:
+				line = role + " — " + secs + "s · survivors left: " + _inf.SurvivorCount;
+				break;
+			case Phase.Over when _infection:
+				line = InfectionResult();
+				break;
 			case Phase.Hiding when _tag:
 				line = role + " — tag starts in " + secs + "s";
 				break;

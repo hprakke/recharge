@@ -39,9 +39,53 @@ internal static class RankedService
 					: new RankedProfile();
 			}
 			catch (Exception e) { Debug.LogWarning("[Ranked] unreadable profile, starting fresh: " + e.Message); _profile = new RankedProfile(); }
+			Maintain();
 			return _profile;
 		}
 	}
+
+	/// <summary>Season soft reset and inactivity decay (Recharge.Net's RankSeason / RankDecay); saved when anything changed.</summary>
+	public static void Maintain()
+	{
+		if (_profile == null) return;
+		int season = _profile.Season;
+		var notes = _profile.Maintain(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+		foreach (var n in notes) Debug.Log("[Ranked] " + n);
+		if (notes.Count > 0 || season != _profile.Season) Save();
+	}
+
+	// --- featured-rank badges outside rounds (I3) ----------------------------------------------------------------
+	// In a lobby every client announces the rank of its featured mode ("rkb") now and then, so the lobby panel can show
+	// a badge next to each name before any ranked round has been played. The rating comes along for the team balancer.
+	private static readonly Dictionary<int, (string label, string color, int rating, float at)> _badges =
+		new Dictionary<int, (string, string, int, float)>();
+
+	public static JObject BadgeAnnouncement()
+	{
+		var p = Profile;
+		var rec = p.Get(p.Featured);
+		var rank = rec.Rank;
+		return new JObject
+		{
+			["k"] = "rkb", ["mode"] = p.Featured.ToString(), ["label"] = rank.Label,
+			["color"] = rank.Tier >= 0 ? rank.Color : "#9aa4ad", ["rating"] = rec.Rating,
+		};
+	}
+
+	public static void OnRkb(int from, JObject p)
+	{
+		_badges[from] = (Clip((string)p["label"], 24), Clip((string)p["color"], 7),
+			Mathf.Clamp(p["rating"]?.Value<int>() ?? RankMath.StartRating, 0, 5000), Time.unscaledTime);
+	}
+
+	/// <summary>A player's featured rating as last announced (the local player's own), or null when unknown.</summary>
+	public static int? KnownRating(int id, int localId)
+	{
+		if (id == localId) return Profile.Get(Profile.Featured).Rating;
+		return _badges.TryGetValue(id, out var b) ? b.rating : (int?)null;
+	}
+
+	public static void ForgetBadges() => _badges.Clear();
 
 	public static void Save()
 	{
@@ -96,12 +140,20 @@ internal static class RankedService
 
 	private static string Clip(string s, int n) => string.IsNullOrEmpty(s) ? "" : s.Length > n ? s.Substring(0, n) : s;
 
+	// A peer's colour goes into rich text: only "#rgb" / "#rrggbb" may pass.
+	private static bool IsHexColor(string s) =>
+		!string.IsNullOrEmpty(s) && (s.Length == 4 || s.Length == 7) && s[0] == '#' && s.Skip(1).All(Uri.IsHexDigit);
+
 	/// <summary>The rank label and colour a peer announced, for the lobby roster; null when unknown.</summary>
 	public static string BadgeMarkup(int id)
 	{
-		if (!Profile.ShowBadges || !_peers.TryGetValue(id, out var r) || string.IsNullOrEmpty(r.label)) return null;
-		var color = r.color.StartsWith("#") ? r.color : "#9aa4ad";
-		return "<color=" + color + ">◆ " + MpNetworkManager.SanitizeForRichText(r.label) + "</color>";
+		if (!Profile.ShowBadges) return null;
+		string label, color;
+		if (_peers.TryGetValue(id, out var r) && !string.IsNullOrEmpty(r.label)) { label = r.label; color = r.color; }
+		else if (_badges.TryGetValue(id, out var b) && !string.IsNullOrEmpty(b.label)) { label = b.label; color = b.color; }
+		else return null;
+		color = IsHexColor(color) ? color : "#9aa4ad";
+		return "<color=" + color + ">◆ " + MpNetworkManager.SanitizeForRichText(label) + "</color>";
 	}
 
 	public static string LocalBadgeMarkup()
@@ -293,6 +345,7 @@ internal static class RankedUi
 	{
 		ClosePanel();
 		var p = RankedService.Profile;
+		RankedService.Maintain(); // a session can run past a season change or a decay step
 		_panel = Overlay("RankedPanel", 0.55f);
 		var win = Rect(_panel.transform, "Window", Vector2.zero, new Vector2(960, 660));
 		win.AddComponent<Image>().color = new Color(0.07f, 0.08f, 0.09f, 0.97f);
@@ -321,6 +374,11 @@ internal static class RankedUi
 		Label(w, sub, new Vector2(-250, -150), new Vector2(380, 34), 24, TextAlignmentOptions.Center, new Color(1f, 1f, 1f, 0.7f));
 		Bar(w, new Vector2(-250, -190), new Vector2(320, 14), (float)rank.Progress, rc);
 		Label(w, NextStep(rec), new Vector2(-250, -218), new Vector2(380, 28), 18, TextAlignmentOptions.Center, new Color(1f, 1f, 1f, 0.5f));
+		Label(w, Recharge.Net.RankSeason.Label(p.Season > 0 ? p.Season : Recharge.Net.RankSeason.Of(DateTimeOffset.UtcNow)), new Vector2(60, 290), new Vector2(380, 40), 22, TextAlignmentOptions.Center, new Color(1f, 1f, 1f, 0.6f));
+		int decayIn = Recharge.Net.RankDecay.DaysUntilNext(rec, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+		if (decayIn >= 0 && decayIn <= 7)
+			Label(w, "Inactive: -" + Recharge.Net.RankDecay.PerWeek + " in " + decayIn + " day" + (decayIn == 1 ? "" : "s") + " unless you play a ranked match",
+				new Vector2(-250, -246), new Vector2(420, 26), 16, TextAlignmentOptions.Center, new Color(1f, 0.55f, 0.4f, 0.85f));
 
 		float winRate = rec.Matches > 0 ? 100f * rec.Wins / rec.Matches : 0f;
 		string stats = "Matches  <b>" + rec.Matches + "</b>\nWins  <b>" + rec.Wins + "</b>  (" + winRate.ToString("0") + "%)\nWin streak  <b>" + rec.Streak +

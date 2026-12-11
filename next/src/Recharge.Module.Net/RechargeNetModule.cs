@@ -37,6 +37,7 @@ public sealed class RechargeNetModule : IBuiltinModule, IRechargeMod
         UnityEngine.Object.DontDestroyOnLoad(hostPanelGo);
         var hostPanel = hostPanelGo.AddComponent<HostPanelController>();
         hostPanel.Init(host);
+        MpExtras.Install(host); // F5/F9 practice, F7 speedrun timer, F8 FPS/ping, lobby pings and rank badges
 
         PauseMenuHelper.OnMenuReady(host, menu =>
         {

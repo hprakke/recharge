@@ -306,7 +306,10 @@ internal class MpInGameChatHud : MonoBehaviour
 		if (Time.frameCount == _openedFrame) return;
 		var text = _input.text;
 		CloseInput();
-		if (!string.IsNullOrWhiteSpace(text)) MpNetworkManager.Instance?.SendChat(text);
+		if (string.IsNullOrWhiteSpace(text)) return;
+		// Lobby tools (/vote, /teams) are handled locally and never sent as chat.
+		if (text.TrimStart().StartsWith("/") && HostPanelController.Instance != null && HostPanelController.Instance.TryChatCommand(text)) return;
+		MpNetworkManager.Instance?.SendChat(text);
 	}
 }
 
