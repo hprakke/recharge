@@ -55,7 +55,20 @@ export function notificationRoute(n: Pick<HubNotification, 'type' | 'kind' | 'ta
 const POLL_MS = 60_000;
 
 /** Wires the bell button: a count badge, a list that opens under it, and a refresh every minute while signed in. */
+/** Bell filter (round 2, H7): everything, live message alerts only, hub notifications only, or just what is unread. */
+export type BellFilter = 'all' | 'messages' | 'hub' | 'unread';
+export const BELL_FILTERS: Array<{ value: BellFilter; label: string }> = [
+  { value: 'all', label: 'All' }, { value: 'messages', label: 'Messages' }, { value: 'hub', label: 'Hub' }, { value: 'unread', label: 'Unread' },
+];
+export function filterBell<A, N extends { read: boolean }>(filter: BellFilter, alerts: A[], items: N[]): { alerts: A[]; items: N[] } {
+  if (filter === 'messages') return { alerts, items: [] };
+  if (filter === 'hub') return { alerts: [], items };
+  if (filter === 'unread') return { alerts, items: items.filter((n) => !n.read) };
+  return { alerts, items };
+}
+
 export function initBell(bell: HTMLElement): void {
+  let filter: BellFilter = 'all';
   const badge = h('span', { className: 'bell-badge', hidden: true });
   bell.appendChild(badge);
   let state: NotificationList = { unread: 0, items: [] };
@@ -113,9 +126,20 @@ export function initBell(bell: HTMLElement): void {
       head.appendChild(all);
     }
     panel.appendChild(head);
+    if (currentUser() && (state.items.length > 0 || alerts.length > 0)) {
+      const chips = h('div', { className: 'bell-filters', attrs: { role: 'group', 'aria-label': 'Show' } });
+      for (const f of BELL_FILTERS) {
+        const chip = h('button', { className: 'bell-filter' + (f.value === filter ? ' is-on' : ''), text: f.label, attrs: { type: 'button', 'aria-pressed': f.value === filter ? 'true' : 'false' } });
+        chip.addEventListener('click', () => { filter = f.value; paintPanel(); });
+        chips.appendChild(chip);
+      }
+      panel.appendChild(chips);
+    }
     if (!currentUser()) { panel.appendChild(h('p', { className: 'dim bell-empty', text: 'Sign in to see your notifications.' })); return; }
     if (state.items.length === 0 && alerts.length === 0) { panel.appendChild(h('p', { className: 'dim bell-empty', text: 'No notifications yet.' })); return; }
-    for (const a of alerts) {
+    const shown = filterBell(filter, alerts, state.items);
+    if (shown.alerts.length === 0 && shown.items.length === 0) { panel.appendChild(h('p', { className: 'dim bell-empty', text: 'Nothing here.' })); return; }
+    for (const a of shown.alerts) {
       const item = h('button', { className: 'bell-item is-unread bell-msg', attrs: { type: 'button' } },
         h('span', { className: 'bell-title', text: a.group ? a.group + ' · ' + a.from : a.from }),
         h('span', { className: 'bell-body dim', text: a.text }),
@@ -123,7 +147,7 @@ export function initBell(bell: HTMLElement): void {
       item.addEventListener('click', () => { const to = a.convId; clearAlertsFor(to); closePanel(); go(messagesRoute(to)); });
       panel.appendChild(item);
     }
-    for (const n of state.items) {
+    for (const n of shown.items) {
       const route = notificationRoute(n);
       const item = h('button', { className: 'bell-item' + (n.read ? '' : ' is-unread'), attrs: { type: 'button' } },
         h('span', { className: 'bell-title', text: n.title }),

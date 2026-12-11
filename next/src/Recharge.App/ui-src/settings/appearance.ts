@@ -14,6 +14,7 @@ import { ACCENTS, SCALES, START_PAGES, DEFAULT_DISPLAY, applyDisplay, displayPre
 import { APPEARANCE_KEYS, makeBackup, readBackup } from './prefsTools.js';
 import { applyNavAnim } from './navAnim.js';
 import { applyGlyphNav } from './glyphNav.js';
+import { setSounds, soundsEnabled } from '../shellExtras.js';
 
 export function appearanceSection(): Section {
   const toggle = switchControl('Collapse the sidebar', isSidebarCollapsed(), (next) => setSidebarCollapsed(next));
@@ -78,6 +79,7 @@ export function appearanceSection(): Section {
   const font = selectControl([{ value: 'pixel', label: 'Pixel (VT323)' }, { value: 'system', label: 'System' }], { label: 'Font', value: prefs.font, onChange: (v) => { saveDisplay({ font: v as FontChoice }); } });
   const start = selectControl(START_PAGES.map((p) => ({ value: p.value, label: p.label })), { label: 'Start page', value: prefs.start, onChange: (v) => { saveDisplay({ start: v as StartPage }); } });
 
+  const sounds = switchControl('UI sounds', soundsEnabled(), (next) => { setSounds(next); setSwitch(sounds, next); });
   const compactNav = switchControl('Compact sidebar', prefs.compactNav, (next) => { saveDisplay({ compactNav: next }); setSwitch(compactNav, next); });
 
   // Backup (G5): every Recharge preference kept on this device, never credentials.
@@ -127,6 +129,7 @@ export function appearanceSection(): Section {
       row('Font', 'The pixel font, or your system font for easier reading.', font),
       row('Start page', 'The page Recharge opens on.', start),
       row('Compact sidebar', 'Smaller, tighter sidebar entries.', compactNav),
+      row('UI sounds', 'Tiny clicks when you press buttons and tabs.', sounds),
       row('Back up preferences', 'Save your Recharge preferences to a file, or load them on another computer. Never includes your login.', h('div', { className: 'settings-row-wrap' }, exportPrefs, importPrefs, picker)),
       row('Reset appearance', 'Theme, accent, scale, font and navigation back to their defaults.', reset)
     ),

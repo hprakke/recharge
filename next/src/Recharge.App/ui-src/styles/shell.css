@@ -340,3 +340,24 @@ kbd {
 .toast-history-row.th-error { border-left-color: var(--danger); }
 .toast-history-time { color: var(--text-dim); flex: none; }
 .is-filtered { display: none !important; }
+
+/* Round 2 shell extras: offline chip, tour, bell filters, diagnostics. */
+.offline-chip { margin-right: 10px; padding: 2px 10px; border: 1px solid var(--danger); border-radius: 999px; color: var(--danger); font-size: 16px; white-space: nowrap; }
+.offline-chip[hidden] { display: none; }
+.tour-veil { position: fixed; inset: 0; z-index: 200; background: transparent; }
+.tour-ring { position: fixed; z-index: 201; border: 2px solid var(--green); border-radius: var(--radius); box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35), 0 0 18px color-mix(in srgb, var(--green) 50%, transparent); pointer-events: none; transition: left .2s ease, top .2s ease, width .2s ease, height .2s ease; }
+.tour-card { position: fixed; z-index: 202; width: 320px; padding: 14px 16px; border: 1px solid var(--line-hi); border-radius: var(--radius); background: var(--surface-2); box-shadow: var(--shadow-2); }
+.tour-count { color: var(--text-dim); font-size: 15px; }
+.tour-title { margin: 2px 0 6px; color: var(--green); font-size: 24px; font-weight: 400; }
+.tour-text { margin: 0 0 12px; }
+.tour-actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .tour-ring { transition: none; } }
+.bell-filters { display: flex; gap: 6px; padding: 4px 8px 8px; }
+.bell-filter { padding: 0 10px; height: 26px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-dim); font: inherit; font-size: 16px; cursor: pointer; }
+.bell-filter.is-on { color: #0c1a10; background: var(--green); border-color: var(--green); }
+.diag-report { margin: 0; padding: 10px 12px; max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-1); font-family: ui-monospace, Consolas, monospace; font-size: 13px; white-space: pre-wrap; user-select: text; }
+.about-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+
+/* H8: a clear focus ring for keyboard users everywhere (mouse clicks don't show it). */
+:where(button, a, [role="tab"], [tabindex], input, select, textarea, .item-card):focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.nav-item:focus-visible, .tab:focus-visible, .item-card:focus-visible { box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 25%, transparent); }

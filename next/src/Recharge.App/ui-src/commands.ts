@@ -9,6 +9,7 @@ import { toggleSidebar } from './shell.js';
 import { navAnimEnabled, setNavAnim } from './settings/navAnim.js';
 import { glyphNavEnabled, setGlyphNav } from './settings/glyphNav.js';
 import { displayPrefs, saveDisplay } from './settings/display.js';
+import { openDiagnostics, setSounds, soundsEnabled, startTour } from './shellExtras.js';
 
 const page = (id: string, label: string, hash: string, iconName: string, keywords = '', group = 'Go to'): Command =>
   ({ id, label, group, icon: iconName, keywords, run: () => go(hash) });
@@ -43,6 +44,9 @@ export function appCommands(): Command[] {
     { id: 'glyphs', label: 'Toggle icons-only navigation', group: 'Actions', icon: 'image', keywords: 'glyph labels language', run: () => setGlyphNav(!glyphNavEnabled()) },
     { id: 'contrast', label: 'Toggle high contrast', group: 'Actions', icon: 'image', keywords: 'accessibility readable', run: () => { saveDisplay({ contrast: !displayPrefs().contrast }); } },
     { id: 'toasts', label: 'Recent notifications', group: 'Help', icon: 'bell', keywords: 'toast messages history log', run: () => openToastHistory() },
+    { id: 'diag', label: 'Diagnostics report', group: 'Help', icon: 'info', keywords: 'bug report version debug support', run: () => { void openDiagnostics(); } },
+    { id: 'tour', label: 'Show the tour again', group: 'Help', icon: 'sparkles', keywords: 'welcome intro help guide', run: () => startTour() },
+    { id: 'sounds', label: 'Toggle UI sounds', group: 'Actions', icon: 'bell', keywords: 'click audio', run: () => { setSounds(!soundsEnabled()); toast(soundsEnabled() ? 'UI sounds on' : 'UI sounds off', 'info'); } },
     { id: 'keys', label: 'Keyboard shortcuts', group: 'Help', icon: 'info', keywords: 'keys hotkeys help', hint: '?', run: () => openShortcutSheet() },
   ];
 }

@@ -50,11 +50,11 @@ Same rules as round 1 (local only, no live writes, no game runs, tests for every
 - [ ] F8. Ready-check before a round starts
 
 ## App shell (H)
-- [ ] H1. First-launch tour (a few highlighted steps, skippable, never again once done)
-- [ ] H2. "What's new in this build" modal summarising the latest features, shown once per build
-- [ ] H3. Diagnostics page: app/engine versions, game path, loader status, copy report
-- [ ] H4. Offline indicator in the topbar
-- [ ] H5. UI sounds toggle (tiny synthesized clicks, off by default)
-- [ ] H6. Window title shows the page and unread count
-- [ ] H7. Notification bell: filter by kind
-- [ ] H8. Visible focus ring polish for keyboard users across buttons, cards and tabs
+- [x] H1. First-launch tour (a few highlighted steps, skippable, never again once done)
+- [=] H2. "What's new in this build" modal summarising the latest features, shown once per build
+- [x] H3. Diagnostics page: app/engine versions, game path, loader status, copy report
+- [x] H4. Offline indicator in the topbar
+- [x] H5. UI sounds toggle (tiny synthesized clicks, off by default)
+- [x] H6. Window title shows the page and unread count
+- [x] H7. Notification bell: filter by kind
+- [x] H8. Visible focus ring polish for keyboard users across buttons, cards and tabs

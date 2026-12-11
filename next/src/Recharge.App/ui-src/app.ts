@@ -19,6 +19,7 @@ import { initChangelog } from './changelog.js';
 import { enterMotion } from './navMotion.js';
 import { rememberRoute, startHash } from './settings/display.js';
 import { initCommands } from './commands.js';
+import { initShellExtras } from './shellExtras.js';
 
 const routes: PageRegistry = {
   home: homePage,
@@ -54,3 +55,4 @@ initMessageAlerts();
 initCallAlerts();
 initLobbyPresence();
 initCommands();
+initShellExtras();
