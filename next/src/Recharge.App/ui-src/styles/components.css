@@ -1108,3 +1108,6 @@ canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); heig
 .home-stats { margin: -4px 0 10px; font-size: 15px; }
 .home-stats[hidden], .home-restore[hidden] { display: none; }
 .home-restore { text-align: center; }
+/* The filter line takes its own full row and wraps its controls, so nothing runs off the right edge. */
+.library-bar > .filter-line { flex: 1 1 100%; flex-wrap: wrap; row-gap: 8px; }
+.library-bar .bar-actions { margin-left: auto; flex-wrap: wrap; }
