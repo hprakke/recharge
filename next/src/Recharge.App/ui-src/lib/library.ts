@@ -586,3 +586,77 @@ export function offlineNote(lastOkAt: number, now: number): string {
   const when = timeAgo(lastOkAt, now);
   return "The hub can't be reached, so you're seeing the last lists saved" + (when ? ' (' + when + ')' : '') + '. Installing needs the hub.';
 }
+
+// ---- Home round 3 (J3, J4): personal stats and the daily map. Pure (the stores are passed in). ----
+
+/** Seconds spent in Recharge (counted while the window is visible), kept on this computer only. */
+export const USAGE_KEY = 'recharge:home:usageSeconds';
+/** Today's daily-map rerolls: { day: 'YYYY-MM-DD', rolls: n }. */
+export const DAILY_KEY = 'recharge:home:dailyMap';
+export const USAGE_TICK_SECONDS = 60;
+
+interface KeyStore { getItem(key: string): string | null; setItem(key: string, value: string): void }
+
+/** The stored usage seconds; junk or a missing value reads as 0. */
+export function readUsage(store: KeyStore | null): number {
+  const raw = store ? Number(store.getItem(USAGE_KEY)) : 0;
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+}
+
+/** Adds seconds (only whole, positive ones, at most one tick's worth late: a sleeping PC does not count) and returns the total. */
+export function addUsage(store: KeyStore | null, seconds: number): number {
+  const total = readUsage(store) + Math.max(0, Math.min(Math.floor(seconds) || 0, USAGE_TICK_SECONDS * 2));
+  try { store?.setItem(USAGE_KEY, String(total)); } catch { /* just not counted */ }
+  return total;
+}
+
+/** "2.5 hours", "45 minutes", "under a minute". */
+export function usageText(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds) || 0);
+  if (s < 60) return 'under a minute';
+  const minutes = Math.floor(s / 60);
+  if (minutes < 60) return minutes + (minutes === 1 ? ' minute' : ' minutes');
+  const hours = Math.round((s / 3600) * 10) / 10;
+  return (hours % 1 === 0 ? hours.toFixed(0) : hours.toFixed(1)) + (hours === 1 ? ' hour' : ' hours');
+}
+
+/** The personal stats card (J3): installed items (built-in mods left out), maps marked played, time in Recharge. */
+export interface PersonalStats { installed: number; mapsPlayed: number; seconds: number }
+export function personalStats(mine: Array<Pick<Item, 'kind' | 'modId' | 'id'>> | null, playedKeys: string[], seconds: number): PersonalStats {
+  return {
+    installed: mine ? mine.filter((item) => !isEmbeddedMod(item)).length : -1,
+    mapsPlayed: new Set(playedKeys.filter((key) => key.startsWith('maps:'))).size,
+    seconds: Math.max(0, Math.floor(seconds) || 0),
+  };
+}
+
+/** The local calendar day of a date, YYYY-MM-DD. */
+export function localDay(date: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+}
+
+/** Today's reroll count: 0 on a new day or with nothing (or junk) stored. */
+export function readRerolls(store: KeyStore | null, now: Date): number {
+  try {
+    const saved = JSON.parse((store && store.getItem(DAILY_KEY)) || 'null');
+    if (saved && saved.day === localDay(now) && Number.isInteger(saved.rolls) && saved.rolls > 0) return saved.rolls;
+  } catch { /* junk: none */ }
+  return 0;
+}
+
+export function writeRerolls(store: KeyStore | null, now: Date, rolls: number): void {
+  try { store?.setItem(DAILY_KEY, JSON.stringify({ day: localDay(now), rolls: Math.max(0, Math.floor(rolls)) })); } catch { /* not remembered */ }
+}
+
+/**
+ * The daily map (J4): one hub map per local day, the same for everyone (by id order, so the list order doesn't matter);
+ * each reroll steps to another map, and never back to the map of the week when there is a choice.
+ */
+export function dailyMap<T extends Pick<Item, 'id' | 'kind' | 'local'>>(maps: T[], now: Date, rolls = 0, avoid?: T | null): T | null {
+  let pool = maps.filter((item) => item.kind === 'maps' && !item.local).slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (avoid && pool.length > 1) pool = pool.filter((item) => item.id !== avoid.id);
+  if (pool.length === 0) return null;
+  const start = hashText('day-' + localDay(now)) % pool.length;
+  return pool[(start + Math.max(0, Math.floor(rolls))) % pool.length];
+}

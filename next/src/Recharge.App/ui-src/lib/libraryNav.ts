@@ -67,7 +67,7 @@ export const RECENT_KEY = 'recharge:library:recent';
 export const DENSITY_KEY = 'recharge:library:density';
 export const LAYOUT_KEY = 'recharge:library:layout';
 export const TAB_SORT_KEY = 'recharge:library:tabSorts';
-export const RECENT_MAX = 8;
+export const RECENT_MAX = 10;
 
 /** A stored JSON list of strings; anything unreadable is an empty list. */
 export function readList(store: StoreLike | null, key: string): string[] {
@@ -429,4 +429,88 @@ export function neighbourKey(keys: string[], current: string, key: string): stri
   const index = keys.indexOf(current);
   if (index < 0) return null;
   return keys[index + step] ?? null;
+}
+
+// ---- Library round 3 (J1, J8, J9, J10): compare, tag cloud, select all, author page. Pure. ----
+
+/** One row of the side-by-side comparison (J1): the label, both values as text, and whether they are the same. */
+export interface CompareRow { label: string; a: string; b: string; same: boolean }
+
+type Comparable = Pick<Item, 'kind' | 'name' | 'author' | 'version' | 'size' | 'description' | 'updatedAt' | 'createdAt' | 'status' | 'local'>;
+
+function dayOf(iso: string): string {
+  const at = Date.parse(iso);
+  return Number.isFinite(at) ? new Date(at).toISOString().slice(0, 10) : '';
+}
+
+function statusText(item: Pick<Item, 'status' | 'local'>): string {
+  if (item.status === 'update') return 'Update available';
+  if (item.status === 'installed') return item.local ? 'Installed (only on this computer)' : 'Installed';
+  return 'Not installed';
+}
+
+/** Kind, author, version, size, tags, dates and status of two items, side by side; '—' where a value is unknown. */
+export function compareRows(a: Comparable, b: Comparable): CompareRow[] {
+  const dash = (text: string): string => text || '—';
+  const tags = (item: Comparable): string => extractTags(item.description).map((tag) => '#' + tag).join(' ');
+  const rows: Array<[string, (item: Comparable) => string]> = [
+    ['Kind', (item) => item.kind],
+    ['Author', (item) => item.author],
+    ['Version', (item) => item.version],
+    ['Size', (item) => (item.size == null ? '' : formatSize(item.size))],
+    ['Tags', tags],
+    ['Uploaded', (item) => dayOf(item.createdAt)],
+    ['Updated', (item) => dayOf(item.updatedAt)],
+    ['Status', statusText],
+  ];
+  return rows.map(([label, read]) => {
+    const left = dash(read(a));
+    const right = dash(read(b));
+    return { label, a: left, b: right, same: left.toLowerCase() === right.toLowerCase() };
+  });
+}
+
+/** The tag cloud (J8): the n most used tags, A-Z, each with a weight 1-4 by how often it is used relative to the top tag. */
+export interface CloudTag { tag: string; count: number; weight: 1 | 2 | 3 | 4 }
+export function tagCloud(items: Array<Pick<Item, 'description'>>, n: number): CloudTag[] {
+  const top = topTags(items, n);
+  if (top.length === 0) return [];
+  const max = top[0].count;
+  const min = top[top.length - 1].count;
+  return top
+    .map((entry) => {
+      const share = max === min ? 1 : (entry.count - min) / (max - min);
+      const weight = (share >= 0.75 ? 4 : share >= 0.5 ? 3 : share >= 0.25 ? 2 : 1) as CloudTag['weight'];
+      return { tag: entry.tag, count: entry.count, weight: max === min ? 2 : weight };
+    })
+    .sort((x, y) => x.tag.localeCompare(y.tag));
+}
+
+/** Select all shown (J9): the keys of the shown items that can be selected and aren't yet, in list order. */
+export function selectableKeys<T>(items: T[], keyOf: (item: T) => string, canSelect: (item: T) => boolean, selected: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  for (const item of items) {
+    const key = keyOf(item);
+    if (canSelect(item) && !selected.has(key) && !out.includes(key)) out.push(key);
+  }
+  return out;
+}
+
+/** The author page (J10): how many items, per kind, installed, and the first and latest upload (days, '' when unknown). */
+export interface AuthorProfile { author: string; total: number; byKind: Array<{ kind: Item['kind']; count: number }>; installed: number; first: string; latest: string }
+export function authorProfile(items: Array<Pick<Item, 'kind' | 'id' | 'author' | 'status' | 'createdAt'>>, author: string): AuthorProfile {
+  const mine = items.filter((item) => !!author && matchesAuthor(item, author));
+  const seen = new Set<string>();
+  const unique = mine.filter((item) => { const key = item.kind + ':' + item.id; if (seen.has(key)) return false; seen.add(key); return true; });
+  const counts = new Map<Item['kind'], number>();
+  for (const item of unique) counts.set(item.kind, (counts.get(item.kind) || 0) + 1);
+  const days = unique.map((item) => dayOf(item.createdAt)).filter(Boolean).sort();
+  return {
+    author: unique[0]?.author || author.trim(),
+    total: unique.length,
+    byKind: Array.from(counts, ([kind, count]) => ({ kind, count })).sort((x, y) => y.count - x.count || x.kind.localeCompare(y.kind)),
+    installed: unique.filter((item) => item.status === 'installed' || item.status === 'update').length,
+    first: days[0] || '',
+    latest: days[days.length - 1] || '',
+  };
 }
