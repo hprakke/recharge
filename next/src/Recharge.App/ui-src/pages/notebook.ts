@@ -15,6 +15,11 @@ import {
   type NoteInfo, type TreeNode,
 } from '../notebook/markdown.js';
 import { diagramsSettled, disposeDiagrams, openFullscreen, queueDiagrams } from '../notebook/mermaid.js';
+import {
+  addNoteTag, allNoteTags, buildExport, cleanTag, exportFileName, notesWithTag, noteTags, pinnedNotes, readNoteTags, readPins, removeNoteTag,
+  togglePin, writeNoteTags, writePins, type PinMap, type TagMap,
+} from '../notebook/personal.js';
+import { toast } from '../components/toast.js';
 
 const LAST_KEY = 'rechargeNotebookLast'; // { vault, notes: { <vaultId>: <path> } }
 const CSS_ID = 'notebook-css';
@@ -61,6 +66,20 @@ interface View {
   article: HTMLElement;
   backlinks: HTMLElement;
   nb: HTMLElement;
+  /** J5/J6: the open note's pin and tags, above it; the tag filter under the search; J7: the export button. */
+  noteBar: HTMLElement;
+  tagHost: HTMLElement;
+  exportHost: HTMLElement;
+}
+
+// Your tags and pins on vault notes (J5, J6), kept on this computer; the tag the sidebar is filtered to.
+let myTags: TagMap = {};
+let myPins: PinMap = {};
+let tagFilter = '';
+let exporting = false;
+
+function store(): Storage | null {
+  try { return localStorage; } catch { return null; }
 }
 
 let view: View | null = null;
@@ -89,10 +108,11 @@ function buildView(): View {
   forward.appendChild(icon('chevron-right', 18));
   const contents = button('Contents', { onClick: () => nb.classList.toggle('side-open') });
   contents.classList.add('nb-side-toggle');
+  const exportHost = h('div', { className: 'nb-export' });
   const page = pageTemplate({
     title: 'Notebook',
     subtitle: 'The Recharge and IGTAP vaults, read in the app.',
-    actions: [vaultHost, back, forward, contents, downloadHost],
+    actions: [vaultHost, back, forward, contents, exportHost, downloadHost],
   });
 
   const search = h('input', {
@@ -100,14 +120,16 @@ function buildView(): View {
     attrs: { type: 'search', placeholder: 'Search the notebook...', maxlength: '100', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search the notebook' },
   });
   const tree = h('div', { className: 'nb-tree' });
-  const side = h('aside', { className: 'nb-side' }, search, tree);
+  const tagHost = h('div', { className: 'nb-tagfilter' });
+  const side = h('aside', { className: 'nb-side' }, search, tagHost, tree);
   const article = h('article', { className: 'nb-article' });
   const backlinks = h('section', { className: 'nb-backlinks', hidden: true });
-  const scroll = h('div', { className: 'nb-scroll' }, article, backlinks);
+  const noteBar = h('div', { className: 'nb-notebar', hidden: true });
+  const scroll = h('div', { className: 'nb-scroll' }, noteBar, article, backlinks);
   const nb = h('div', { className: 'nb' }, side, h('section', { className: 'nb-main' }, scroll));
   page.content.appendChild(nb);
 
-  const v: View = { generation, page, vaultHost, downloadHost, side, search, tree, scroll, article, backlinks, nb };
+  const v: View = { generation, page, vaultHost, downloadHost, side, search, tree, scroll, article, backlinks, nb, noteBar, tagHost, exportHost };
 
   search.addEventListener('input', () => {
     window.clearTimeout(searchTimer);
@@ -118,6 +140,7 @@ function buildView(): View {
     if (event.key === 'Enter') tree.querySelector<HTMLElement>('.nb-hit')?.click();
   });
   tree.addEventListener('click', onNoteClick);
+  noteBar.addEventListener('click', onNoteClick);
   backlinks.addEventListener('click', onNoteClick);
   tree.addEventListener('toggle', onFolderToggle, true);
   article.addEventListener('click', onArticleClick);
@@ -137,6 +160,7 @@ function showState(node: Node): void {
   if (!view) return;
   view.article.replaceChildren(node);
   view.backlinks.hidden = true;
+  view.noteBar.hidden = true;
 }
 
 function showError(error: unknown, retry: () => void): void {
@@ -152,6 +176,14 @@ function renderHeader(): void {
       vaults.map((m) => ({ value: m.id, label: m.title })),
       { label: 'Vault', value: vault?.meta.id, onChange: (id) => go(notebookHash({ vault: id, q: '' })) },
     ));
+  }
+  view.exportHost.replaceChildren();
+  if (vault) {
+    view.exportHost.appendChild(button('Export notes', {
+      icon: 'download',
+      title: 'Save every note in this vault as one Markdown file',
+      onClick: () => void exportNotes(),
+    }));
   }
   view.downloadHost.replaceChildren();
   const meta = vault?.meta;
@@ -189,13 +221,140 @@ function folder(node: TreeNode, open: Set<string>): HTMLElement {
 
 function renderTree(): void {
   if (!view || !vault) return;
+  renderTagFilter();
   if (query) { renderResults(); return; }
+  if (tagFilter) { renderTagged(); return; }
   const open = openFolders.get(vault.meta.id) || new Set<string>();
   openFolders.set(vault.meta.id, open);
+  // Pinned notes (J6) sit above the tree.
+  const pinned = pinnedNotes(vault.byPath, myPins[vault.meta.id]);
+  const pins: Node[] = pinned.length
+    ? [h('div', { className: 'nb-pinned' }, h('div', { className: 'nb-count', text: 'Pinned' }), ...pinned.map(leaf))]
+    : [];
   view.tree.replaceChildren(
+    ...pins,
     ...vault.tree.notes.map(leaf),
     ...vault.tree.folders.map((f) => folder(f, open)),
   );
+}
+
+/** The tag filter (J5): every tag in the vault (its own and yours) with a count; picking one lists its notes. */
+function renderTagFilter(): void {
+  if (!view || !vault) return;
+  const tags = allNoteTags(vault.index.notes, myTags[vault.meta.id]);
+  if (tagFilter && !tags.some((t) => t.tag === tagFilter || t.tag.startsWith(tagFilter + '/'))) tagFilter = '';
+  view.tagHost.replaceChildren();
+  view.tagHost.hidden = tags.length === 0;
+  if (!tags.length) return;
+  view.tagHost.appendChild(selectControl(
+    [{ value: '', label: 'All notes' }, ...tags.map((t) => ({ value: t.tag, label: '#' + t.tag + ' (' + t.count + ')' }))],
+    { label: 'Tag', value: tagFilter, onChange: (value) => { tagFilter = value; renderTree(); } },
+  ));
+}
+
+function renderTagged(): void {
+  if (!view || !vault) return;
+  const notes = notesWithTag(vault.index.notes, myTags[vault.meta.id], tagFilter);
+  view.tree.replaceChildren(
+    h('div', { className: 'nb-count', text: notes.length + (notes.length === 1 ? ' note' : ' notes') + ' tagged #' + tagFilter }),
+    ...notes.map(leaf),
+  );
+}
+
+/** Above the open note (J5, J6): Pin / Unpin, its tags (yours can be removed; the vault's own can't), and a box to add one. */
+function renderNoteBar(note: NoteInfo): void {
+  if (!view || !vault) return;
+  const id = vault.meta.id;
+  const mine = myTags[id]?.[note.path] || [];
+  const pinnedNow = (myPins[id] || []).includes(note.path);
+  const pin = button(pinnedNow ? 'Unpin' : 'Pin', {
+    kind: 'ghost',
+    title: pinnedNow ? 'Take this note off the top of the list' : 'Keep this note at the top of the list',
+    onClick: () => {
+      myPins = togglePin(myPins, id, note.path);
+      writePins(store(), myPins);
+      renderNoteBar(note);
+      renderTree();
+    },
+  });
+  pin.classList.add('nb-pin');
+  if (pinnedNow) pin.classList.add('is-on');
+  const chips = h('div', { className: 'nb-note-tags', attrs: { role: 'group', 'aria-label': 'Tags' } });
+  for (const tag of noteTags(note, myTags[id])) {
+    const yours = mine.includes(tag) && !(note.tags || []).some((t) => cleanTag(t) === tag);
+    const chip = h('button', {
+      className: 'tag-chip nb-tag' + (tagFilter === tag ? ' is-on' : ''),
+      attrs: { type: 'button', title: 'Show the notes tagged #' + tag },
+      text: '#' + tag,
+    });
+    chip.addEventListener('click', () => { tagFilter = tag; if (query) setQuery(''); renderTree(); });
+    chips.appendChild(chip);
+    if (yours) {
+      const x = h('button', { className: 'nb-tag-x', attrs: { type: 'button', title: 'Remove your tag #' + tag, 'aria-label': 'Remove tag ' + tag } });
+      x.appendChild(icon('x', 12));
+      x.addEventListener('click', () => {
+        myTags = removeNoteTag(myTags, id, note.path, tag);
+        writeNoteTags(store(), myTags);
+        renderNoteBar(note);
+        renderTree();
+      });
+      chips.appendChild(x);
+    }
+  }
+  const input = h('input', {
+    className: 'nb-tag-input',
+    attrs: { type: 'text', placeholder: '+ tag', maxlength: '24', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Add a tag to this note' },
+  });
+  input.addEventListener('keydown', (event: KeyboardEvent) => {
+    event.stopPropagation();
+    if (event.key !== 'Enter') return;
+    const tag = cleanTag(input.value);
+    if (!tag) return;
+    myTags = addNoteTag(myTags, id, note.path, tag);
+    writeNoteTags(store(), myTags);
+    renderNoteBar(note);
+    renderTree();
+    view?.noteBar.querySelector<HTMLInputElement>('.nb-tag-input')?.focus();
+  });
+  view.noteBar.replaceChildren(pin, chips, input);
+  view.noteBar.hidden = false;
+}
+
+/** Export (J7): every note of the vault, read from the hub (a few at a time), saved as one Markdown file. */
+async function exportNotes(): Promise<void> {
+  if (!vault || exporting) return;
+  const v = vault;
+  exporting = true;
+  const btn = view?.exportHost.querySelector('button') || null;
+  if (btn) btn.disabled = true;
+  try {
+    const notes = v.index.notes.slice();
+    const texts = new Array<string>(notes.length);
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < notes.length) {
+        const i = next++;
+        texts[i] = await loadNoteText(v, notes[i].path);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, notes.length) }, worker));
+    const day = new Date().toISOString().slice(0, 10);
+    const md = buildExport(v.meta.title, notes.map((note, i) => ({
+      path: note.path, title: note.title, text: texts[i] || '', tags: noteTags(note, myTags[v.meta.id]),
+    })), day);
+    const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
+    const a = h('a', { attrs: { href: url, download: exportFileName(v.meta.title, day) } });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    toast('Exported ' + notes.length + (notes.length === 1 ? ' note' : ' notes'), 'success');
+  } catch (error) {
+    toast('Could not export the notes: ' + describeError(error), 'error');
+  } finally {
+    exporting = false;
+    if (btn) btn.disabled = false;
+  }
 }
 
 function renderResults(): void {
@@ -261,6 +420,7 @@ async function showNote(note: NoteInfo, anchor: string, mine: number): Promise<v
   // renderMarkdown escapes all note text and emits only the tags it writes itself.
   view.article.innerHTML = propsHtml(rendered.props) + rendered.html;
   renderBacklinks(note);
+  renderNoteBar(note);
   const open = openFolders.get(v.meta.id) || new Set<string>();
   openFolders.set(v.meta.id, open);
   const parts = note.path.split('/');
@@ -320,6 +480,9 @@ async function start(mine: number): Promise<void> {
     const meta = vaults.find((m) => m.id === id) as VaultMeta;
     vault = await loadVault(meta);
     if (mine !== generation) return;
+    myTags = readNoteTags(store());
+    myPins = readPins(store());
+    tagFilter = '';
     renderHeader();
     renderTree();
     const want = route.note || last.notes[id] || '';

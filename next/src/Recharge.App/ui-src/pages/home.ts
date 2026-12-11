@@ -15,7 +15,8 @@ import { refreshMpIdentity } from '../account/identity.js';
 import { socialJson } from '../social/api.js';
 import { messagesRoute, normalizeFriends, presenceLabel } from '../social/model.js';
 import { openGameFolder } from '../settings/api.js';
-import { readList, safeStore, toggleInList, writeList } from '../lib/libraryNav.js';
+import { PLAYED_KEY, readList, safeStore, toggleInList, writeList } from '../lib/libraryNav.js';
+import { addUsage, dailyMap, personalStats, readRerolls, readUsage, usageText, USAGE_TICK_SECONDS, writeRerolls } from '../lib/library.js';
 import {
   annotate, featuredMap, greeting, HOME_HIDDEN_KEY, hubStats, hubStatsLine, installedCounts, installedItems, isEmbeddedMod, itemRoute, KINDS, LAST_PLAYED_KEY,
   newestAcross, onlineFriends, parseLastPlayed, SUMMARY_GROUPS, timeAgo, tipOfDay, TIPS, updateLabel, updatesOf, whatsNewLines,
@@ -77,7 +78,20 @@ let libraryHost: HTMLElement | null = null;
 let homeGrid: HTMLElement | null = null;
 /** C6: the map of the week card in the main column. */
 let featuredHost: HTMLElement | null = null;
+/** J4: the map of the day card, and the hub maps it picks from. */
+let dailyHost: HTMLElement | null = null;
+let dailyMaps: Item[] | null = null;
+/** J3: the personal stats card, and what is installed (null until read). */
+let myStatsHost: HTMLElement | null = null;
+let lastMine: Item[] | null = null;
 let generation = 0;
+
+// J3: time in Recharge, counted a minute at a time while the window is visible, on this computer only.
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') addUsage(safeStore(), USAGE_TICK_SECONDS);
+  }, USAGE_TICK_SECONDS * 1000);
+}
 
 function paintGame(info: GameInfo | null, error?: unknown): void {
   if (!gameRow) return;
@@ -221,6 +235,10 @@ function buildExtras(token: number): void {
     if (node && !hidden.includes(id)) sideHost?.insertBefore(dismissable(id, node), restoreHost);
   };
   add('quick', quickActionsCard());
+  myStatsHost = card('Your stats', 'your stats personal installed maps played hours time in recharge');
+  add('stats', myStatsHost);
+  if (hidden.includes('stats')) myStatsHost = null;
+  paintMyStats();
   add('lastPlayed', lastPlayedCard());
   if (!hidden.includes('friends')) {
     friendsHost = card('Friends online', 'friends online social people');
@@ -274,6 +292,40 @@ function paintFeatured(maps: Item[] | null): void {
   const tile = hubTile(pick);
   tile.classList.add('home-featured-tile');
   fillCard(featuredHost, tile);
+}
+
+/** Your stats (J3): items installed, maps you marked played, and time spent in Recharge, all counted on this computer. */
+function paintMyStats(): void {
+  if (!myStatsHost) return;
+  const store = safeStore();
+  const stats = personalStats(lastMine, readList(store, PLAYED_KEY), readUsage(store));
+  const list = h('dl', { className: 'home-mystats' });
+  const row = (label: string, value: string, title: string): void => {
+    list.appendChild(h('div', { className: 'home-mystat', title }, h('dt', { text: label }), h('dd', { text: value })));
+  };
+  row('Items installed', stats.installed < 0 ? '…' : String(stats.installed), 'Maps, mods, skins and backgrounds installed (built-in mods not counted)');
+  row('Maps played', String(stats.mapsPlayed), 'Maps you marked "Played" in the Library');
+  row('Time in Recharge', usageText(stats.seconds), 'Counted while the Recharge window is visible');
+  fillCard(myStatsHost, list);
+}
+
+/** Map of the day (J4): the same hub map for everyone all day; Reroll picks another (remembered until tomorrow). */
+function paintDaily(): void {
+  if (!dailyHost) return;
+  const now = new Date();
+  const week = dailyMaps ? featuredMap(dailyMaps, now) : null;
+  const pick = dailyMaps ? dailyMap(dailyMaps, now, readRerolls(safeStore(), now), week) : null;
+  if (!pick) { dailyHost.hidden = true; return; }
+  dailyHost.hidden = false;
+  const tile = hubTile(pick);
+  tile.classList.add('home-featured-tile');
+  const reroll = button('Reroll', { kind: 'ghost', icon: 'refresh', title: 'Pick another map for today' });
+  reroll.addEventListener('click', () => {
+    const at = new Date();
+    writeRerolls(safeStore(), at, readRerolls(safeStore(), at) + 1);
+    paintDaily();
+  });
+  fillCard(dailyHost, tile, reroll);
 }
 
 /** New map, Upload, Open game folder (H8). */
@@ -430,6 +482,10 @@ export const homePage: PageModule = {
     featuredHost.classList.add('home-featured');
     featuredHost.hidden = true;
     grid.appendChild(featuredHost);
+    dailyHost = card('Map of the day', 'map of the day daily random reroll');
+    dailyHost.classList.add('home-featured', 'home-daily');
+    dailyHost.hidden = true;
+    grid.appendChild(dailyHost);
     layout.append(side, grid);
     page.content.appendChild(layout);
 
@@ -467,7 +523,7 @@ export const homePage: PageModule = {
     unsubscribe?.();
     unsubscribe = null;
     root = null;
-    newHost = updatesHost = homeGrid = sideHost = libraryHost = featuredHost = null;
+    newHost = updatesHost = homeGrid = sideHost = libraryHost = featuredHost = dailyHost = myStatsHost = null;
     restoreHost = statsLine = friendsHost = null;
     gameRow = null;
     playButtons = [];
@@ -615,6 +671,10 @@ async function loadData(token: number): Promise<void> {
   paintLibrary(installed ? installedCounts(mine) : null);
   const fresh = newestAcross(annotated, 8);
   paintFeatured(annotated.maps);
+  dailyMaps = annotated.maps;
+  paintDaily();
+  lastMine = installed ? mine : null;
+  paintMyStats();
   const stats: Node[] = [];
   if (statsLine) {
     const line = hubStatsLine(hubStats(lists));

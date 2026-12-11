@@ -156,3 +156,18 @@ details[open] > summary.nb-callout-title::after { content: '-'; }
   .nb-article { padding: 16px; font-size: 19px; }
   .nb-article h1 { font-size: 32px; }
 }
+
+/* Round 3: tag filter (J5), pinned notes (J6), the open note's pin and tags. */
+.nb-tagfilter[hidden] { display: none; }
+.nb-tagfilter .select-wrap { display: flex; align-items: center; gap: 8px; }
+.nb-tagfilter .select { flex: 1; min-width: 0; }
+.nb-pinned { padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.nb-notebar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; padding: 8px 12px; background: var(--glass); border-radius: var(--radius); box-shadow: var(--hl); }
+.nb-notebar[hidden] { display: none; }
+.nb-pin.is-on { color: var(--green); }
+.nb-note-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.nb-tag.is-on { color: var(--text); border-color: var(--green); }
+.nb-tag-x { display: inline-flex; align-items: center; margin-left: -4px; padding: 2px; border: 0; background: none; color: var(--text-dim); cursor: pointer; }
+.nb-tag-x:hover { color: var(--text); }
+.nb-tag-input { width: 110px; height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); font: inherit; font-size: 15px; }
+.nb-tag-input:focus { outline: none; border-color: var(--green); }
