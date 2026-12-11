@@ -12,7 +12,8 @@ import { relativeTime } from '../create/format.js';
 import { currentUser } from '../account/session.js';
 import { openAuthModal } from '../account/index.js';
 import { hubForm, hubImage, hubJson } from './api.js';
-import { CATEGORIES, LIM, STATUSES, cleanText, labelOf, normalizeThread, normalizeThreadPage, threadRoute, validateThread, type ThreadRow } from './format.js';
+import { CATEGORIES, LIM, STATUSES, cleanText, labelOf, normalizeThread, normalizeThreadPage, sortThreadRows, threadRoute, validateThread, type ThreadRow, type ThreadSort } from './format.js';
+import { clearDraft, loadDraft, saveDraft } from './draft.js';
 import { counter, field, formError, imagePicker, textArea, textInput } from './forms.js';
 import { personChip } from './people.js';
 
@@ -87,7 +88,7 @@ export function forumList(): View {
     { value: state.status, onChange: (value) => { state.status = value; state.page = 1; void load(); } }
   );
   const sortSelect = selectControl(
-    [{ value: 'active', label: 'Latest activity' }, { value: 'new', label: 'Newest first' }],
+    [{ value: 'active', label: 'Latest activity' }, { value: 'new', label: 'Newest first' }, { value: 'replies', label: 'Most replies' }],
     { value: state.sort, onChange: (value) => { state.sort = value; state.page = 1; void load(); } }
   );
   const newThread = button('New thread', {
@@ -112,7 +113,8 @@ export function forumList(): View {
     if (state.category) query.set('category', state.category);
     if (state.status) query.set('status', state.status);
     if (state.q) query.set('q', state.q);
-    query.set('sort', state.sort);
+    // the hub knows 'active' and 'new'; 'replies' asks for activity order and sorts each page by reply count
+    query.set('sort', state.sort === 'replies' ? 'active' : state.sort);
     if (state.page > 1) query.set('page', String(state.page));
     try {
       const page = normalizeThreadPage(await hubJson('GET', '/api/forum?' + query.toString()));
@@ -136,7 +138,7 @@ export function forumList(): View {
           : emptyState('forum', 'No threads yet', 'Be the first to start a conversation.', { label: 'New thread', onClick: () => { if (needLogin(openNewThread)) openNewThread(); } }));
         return;
       }
-      for (const thread of page.threads) list.appendChild(threadRow(thread));
+      for (const thread of sortThreadRows(page.threads, state.sort as ThreadSort)) list.appendChild(threadRow(thread));
       if (page.pages > 1) {
         const prev = button('Previous', { kind: 'secondary', disabled: page.page <= 1, onClick: () => { state.page = page.page - 1; void load(); } });
         const next = button('Next', { kind: 'secondary', disabled: page.page >= page.pages, onClick: () => { state.page = page.page + 1; void load(); } });
@@ -180,9 +182,37 @@ export function openNewThread(): void {
   form.appendChild(pictures.element);
   form.appendChild(error.element);
 
+  // S15: what you type is kept until it's posted or discarded (pictures aren't kept)
+  const draft = loadDraft();
+  const draftNote = h('span', { className: 'dim compose-draft-note', attrs: { role: 'status' } });
+  const discard = button('Discard draft', { kind: 'ghost', onClick: () => {
+    clearDraft(); title.value = ''; body.value = ''; draftNote.textContent = ''; discard.hidden = true;
+    title.dispatchEvent(new Event('input')); body.dispatchEvent(new Event('input'));
+  } });
+  discard.hidden = !draft;
+  if (draft) {
+    title.value = draft.title;
+    body.value = draft.body;
+    if (CATEGORIES.some((c) => c.value === draft.category)) select.value = draft.category;
+    draftNote.textContent = 'Draft restored.';
+  }
+  let draftTimer = 0;
+  const keep = (): void => {
+    window.clearTimeout(draftTimer);
+    draftTimer = window.setTimeout(() => {
+      saveDraft({ title: title.value, body: body.value, category: select.value });
+      const has = !!(title.value.trim() || body.value.trim());
+      discard.hidden = !has;
+      draftNote.textContent = has ? 'Draft saved.' : '';
+    }, 400);
+  };
+  title.addEventListener('input', keep);
+  body.addEventListener('input', keep);
+  select.addEventListener('change', keep);
+
   let busy = false;
   const post = button('Post thread', { kind: 'primary', type: 'submit' });
-  form.appendChild(h('div', { className: 'compose-actions' }, post));
+  form.appendChild(h('div', { className: 'compose-actions' }, draftNote, discard, post));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (busy) return;
@@ -193,6 +223,8 @@ export function openNewThread(): void {
     error.show(null);
     hubForm<{ post?: unknown }>('POST', '/api/forum', { title: cleanText(title.value), body: cleanText(body.value), category: select.value }, pictures.files().map((file) => ({ field: 'images', file })))
       .then((reply) => {
+        window.clearTimeout(draftTimer);
+        clearDraft();
         const created = normalizeThread({ post: reply.post, replies: [] });
         (overlay.querySelector('.modal-head .icon-btn') as HTMLElement | null)?.click();
         toast('Thread posted.', 'success');
