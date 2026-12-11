@@ -4,16 +4,16 @@ Same rules as rounds 1–2 (local only, no live writes, no game runs, tests for 
 `[x]` done, `[=]` already existed, `[-]` dropped (reason).
 
 ## Amplifier (G)
-- [ ] G1. Layer opacity slider per layer (editor view only)
-- [ ] G2. Copy / paste between maps (clipboard survives switching maps)
-- [ ] G3. Map validation panel: click a problem to jump to it (no spawn, unreachable end gate, overlapping gates…)
-- [ ] G4. Pattern stamp: save a selection as a reusable stamp, place it from a Stamps panel
-- [ ] G5. Mirror the whole map left↔right as a new map
-- [ ] G6. Grid coordinate readout under the cursor + "go to x,y"
-- [ ] G7. Playtest: ghost replay of your best run drawn on the canvas
-- [ ] G8. Course outline view: list of courses with their gates, click to frame each
-- [ ] G9. Colour-blind safe overlay colours option for triggers/gates
-- [ ] G10. Bulk replace one tile set with another across the map (with preview count)
+- [x] G1. Layer opacity slider per layer (editor view only)
+- [=] G2. Copy / paste between maps (clipboard survives switching maps) (round 1 A4 clipboard; cross-map test added)
+- [x] G3. Map validation panel: click a problem to jump to it (no spawn, unreachable end gate, overlapping gates…)
+- [x] G4. Pattern stamp: save a selection as a reusable stamp, place it from a Stamps panel
+- [x] G5. Mirror the whole map left↔right as a new map
+- [x] G6. Grid coordinate readout under the cursor + "go to x,y"
+- [x] G7. Playtest: ghost replay of your best run drawn on the canvas
+- [x] G8. Course outline view: list of courses with their gates, click to frame each
+- [x] G9. Colour-blind safe overlay colours option for triggers/gates
+- [x] G10. Bulk replace one tile set with another across the map (with preview count)
 
 ## Library / Home / Notebook (J)
 - [x] J1. Library: compare two items side by side (size, version, author, tags)
