@@ -14,17 +14,41 @@ export interface Op { l: string; k: string; v?: unknown; d?: 1 }
 export const SNAP_LAYER = '@snap';
 
 export interface Transport {
-  send(type: 'amp.ops' | 'amp.cursor', payload: Record<string, unknown>): void;
+  send(type: 'amp.ops' | 'amp.cursor' | 'amp.chat', payload: Record<string, unknown>): void;
 }
 
-export interface Peer { name: string; x: number; y: number; at: number; color: string }
+/** A17: what a peer's editor shows: the level point at its middle and its zoom. */
+export interface PeerView { x: number; y: number; zoom: number }
+export interface Peer { name: string; x: number; y: number; at: number; color: string; view?: PeerView }
+
+/** A16: one line of the room's chat. */
+export interface ChatLine { from: string; text: string; at: number; mine: boolean }
+export const CHAT_MAX_CHARS = 300;
+export const CHAT_KEEP = 100;
+
+/** A18: the in-app link that opens the editor and joins a room. */
+export const joinLink = (code: string): string => '#/amp/new?join=' + encodeURIComponent(code);
+const CODE_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{10}$/;
+/** A room code from what someone pasted: the code itself (any case, spaces and dashes ignored) or a join link. Null if neither. */
+export function parseRoomCode(text: string): string | null {
+  const t = text.trim();
+  const m = /[?&]join=([A-Za-z0-9]+)/.exec(t);
+  const code = (m ? m[1] : t).replace(/[\s-]/g, '').toUpperCase();
+  return CODE_RE.test(code) ? code : null;
+}
+
+/** Clean a chat line for sending: trimmed, one line, at most CHAT_MAX_CHARS. Empty when nothing is left. */
+export function cleanChat(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, CHAT_MAX_CHARS);
+}
 
 export interface RosterFrame { members: string[]; authors: string[]; owner: string; mapName?: string }
 
 /** One frame from the server for this room. */
 export type Frame =
   | { type: 'amp.ops'; from: string; ops: unknown }
-  | { type: 'amp.cursor'; from: string; x: number; y: number }
+  | { type: 'amp.cursor'; from: string; x: number; y: number; vx?: number; vy?: number; vz?: number }
+  | { type: 'amp.chat'; from: string; text: unknown }
   | ({ type: 'amp.roster' } & RosterFrame)
   | { type: 'amp.closed' };
 
@@ -70,6 +94,8 @@ export interface SessionOptions {
   now?: () => number;
   /** A snapshot marker arrived (rev). */
   onSnapshot?: (rev: number) => void;
+  /** A16: a chat line arrived from someone else. */
+  onChat?: () => void;
   /** Something about the session changed (roster, peers, remote edits). */
   onChange?: () => void;
   onClosed?: () => void;
@@ -83,6 +109,8 @@ export class CollabSession {
   authors: string[] = [];
   owner = '';
   readonly peers = new Map<string, Peer>();
+  /** A16: the room's chat, oldest first (at most CHAT_KEEP lines). */
+  chat: ChatLine[] = [];
   /** Edits made here and not sent yet, newest per cell. */
   private pending = new Map<string, Op>();
   private applying = false;
@@ -90,7 +118,7 @@ export class CollabSession {
   private lastCursor = 0;
   /** Ops that arrive while the joiner is still loading the snapshot. */
   private held: Op[] | null = null;
-  private readonly o: Required<Omit<SessionOptions, 'onSnapshot' | 'onChange' | 'onClosed'>> & SessionOptions;
+  private readonly o: Required<Omit<SessionOptions, 'onSnapshot' | 'onChange' | 'onClosed' | 'onChat'>> & SessionOptions;
 
   private transport: Transport;
 
@@ -145,12 +173,28 @@ export class CollabSession {
   }
 
   /** Where this editor's pointer is (level units); throttled. */
-  cursor(x: number, y: number): boolean {
+  cursor(x: number, y: number, view?: PeerView): boolean {
     const t = this.o.now();
     if (t - this.lastCursor < this.o.cursorMs) return false;
     this.lastCursor = t;
-    this.transport.send('amp.cursor', { x: Math.round(x), y: Math.round(y) });
+    const v = view && Number.isFinite(view.x) && Number.isFinite(view.y) && Number.isFinite(view.zoom) ? { vx: Math.round(view.x), vy: Math.round(view.y), vz: Math.round(view.zoom * 1000) / 1000 } : {};
+    this.transport.send('amp.cursor', { x: Math.round(x), y: Math.round(y), ...v });
     return true;
+  }
+
+  /** A16: say something in the room. Returns the line added (null when the text was empty). */
+  say(text: string): ChatLine | null {
+    const clean = cleanChat(text);
+    if (!clean) return null;
+    const line: ChatLine = { from: this.me, text: clean, at: this.o.now(), mine: true };
+    this.pushChat(line);
+    this.transport.send('amp.chat', { text: clean });
+    return line;
+  }
+
+  private pushChat(line: ChatLine): void {
+    this.chat.push(line);
+    if (this.chat.length > CHAT_KEEP) this.chat.splice(0, this.chat.length - CHAT_KEEP);
   }
 
   receive(frame: Frame): void {
@@ -168,7 +212,18 @@ export class CollabSession {
       }
       case 'amp.cursor': {
         if (frame.from.toLowerCase() === this.me.toLowerCase() || !Number.isFinite(frame.x) || !Number.isFinite(frame.y)) return;
-        this.peers.set(frame.from, { name: frame.from, x: frame.x, y: frame.y, at: this.o.now(), color: peerColor(frame.from) });
+        const view = Number.isFinite(frame.vx) && Number.isFinite(frame.vy) && Number.isFinite(frame.vz) && (frame.vz as number) > 0
+          ? { x: frame.vx as number, y: frame.vy as number, zoom: frame.vz as number } : this.peers.get(frame.from)?.view;
+        this.peers.set(frame.from, { name: frame.from, x: frame.x, y: frame.y, at: this.o.now(), color: peerColor(frame.from), ...(view ? { view } : {}) });
+        this.o.onChange?.();
+        break;
+      }
+      case 'amp.chat': {
+        if (typeof frame.from !== 'string' || frame.from.toLowerCase() === this.me.toLowerCase() || typeof frame.text !== 'string') return;
+        const text = cleanChat(frame.text);
+        if (!text) return;
+        this.pushChat({ from: frame.from, text, at: this.o.now(), mine: false });
+        this.o.onChat?.();
         this.o.onChange?.();
         break;
       }
