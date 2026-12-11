@@ -19,8 +19,19 @@ export interface Category { id: string; name: string; position: number }
 export interface Conversation { id: string; kind: 'dm' | 'group'; name: string; color?: string; avatar?: string; members: Member[]; last: Message | null; unread: number; friend: boolean; state: PresenceState }
 export interface MessagePage { messages: Message[]; hasMore: boolean; readUpTo: number; seenUpTo: number; conversation: Conversation | null }
 /** A server channel. Text ids double as conversation ids; voice ids are call rooms. */
-export interface Channel { id: string; name: string; topic: string; position: number; kind?: 'text' | 'voice'; categoryId: string }
-export interface Server { id: string; name: string; icon: string; owner: string; manage: boolean; /** #27: I may moderate here */ moderate?: boolean; members: Member[]; channels: Channel[]; categories: Category[]; roles: Role[] }
+export interface Channel {
+  id: string; name: string; topic: string; position: number; kind?: 'text' | 'voice'; categoryId: string;
+  /** S4: seconds between a member's messages (0 = off). */ slowMode?: number;
+  /** S20: only moderators post. */ announce?: boolean;
+  /** S2: pinned message ids, oldest pin first. */ pins?: number[];
+}
+export interface Warning { reason: string; ts: number }
+export interface Server {
+  id: string; name: string; icon: string; owner: string; manage: boolean; /** #27: I may moderate here */ moderate?: boolean; members: Member[]; channels: Channel[]; categories: Category[]; roles: Role[];
+  /** V4 */ memberCount?: number;
+  /** S5: the word filter (only sent to moderators). */ filter?: { words: string[]; mode: 'block' | 'mask' } | null;
+  /** V8: warnings I was given here, newest first. */ warnings?: Warning[];
+}
 
 const STATES: PresenceState[] = ['online', 'game', 'lobby', 'editing', 'offline'];
 
@@ -157,6 +168,10 @@ export function normalizeChannel(raw: unknown): Channel | null {
   const channel: Channel = { id, name: text(o.name) || 'channel', topic: text(o.topic), position: num(o.position), categoryId: text(o.categoryId) };
   // Only voice is marked: text channels keep the old shape for callers that compare objects.
   if (o.kind === 'voice' || o.type === 'voice') channel.kind = 'voice';
+  if (num(o.slowMode) > 0) channel.slowMode = num(o.slowMode);
+  if (o.announce === true) channel.announce = true;
+  const pins = list(o.pins).filter((p): p is number => typeof p === 'number' && p > 0);
+  if (pins.length) channel.pins = pins;
   return channel;
 }
 
@@ -167,9 +182,14 @@ export function normalizeServer(raw: unknown): Server | null {
   if (!id) return null;
   const channels = list(o.channels).map(normalizeChannel).filter((c): c is Channel => c !== null)
     .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+  const f = o.filter && typeof o.filter === 'object' ? obj(o.filter) : null;
+  const members = list(o.members).map(normalizeMember).filter((m) => m.username);
   return {
+    memberCount: num(o.memberCount) || members.length,
+    filter: f ? { words: list(f.words).map(text).filter(Boolean), mode: f.mode === 'mask' ? 'mask' : 'block' } : null,
+    warnings: list(o.warnings).map((w) => ({ reason: text(obj(w).reason), ts: num(obj(w).ts) })).filter((w) => w.reason),
     id, name: text(o.name) || id, icon: text(o.icon), owner: text(o.owner), manage: o.manage === true, moderate: o.moderate === true || o.manage === true,
-    members: list(o.members).map(normalizeMember).filter((m) => m.username), channels,
+    members, channels,
     categories: list(o.categories).map(normalizeCategory).filter((c): c is Category => c !== null)
       .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name)),
     roles: list(o.roles).map(normalizeRole).filter((r): r is Role => r !== null)

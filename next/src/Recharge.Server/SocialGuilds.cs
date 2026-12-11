@@ -50,6 +50,7 @@ namespace Recharge.Server
         {
             id = c.Id, serverId = c.ServerId, name = c.Name, kind = c.Kind, topic = c.Topic,
             position = c.Position, categoryId = c.CategoryId, created = c.Created, type = c.Kind,
+            slowMode = c.SlowModeSeconds, announce = c.Announce, pins = (c.Pins ?? new List<long>()).ToArray(),
         };
 
         // ---- roles / categories helpers ----
@@ -90,6 +91,9 @@ namespace Recharge.Server
             owner = Display(s.OwnerId), ownerId = s.OwnerId, created = s.Created,
             manage = IsAdmin(s, me),
             moderate = IsModerator(s, me),
+            memberCount = s.Members.Length,
+            filter = IsModerator(s, me) ? new { words = s.FilterWords ?? Array.Empty<string>(), mode = FilterModeOf(s) } : null,
+            warnings = WarningsFor(s.Id, me),
             members = s.Members.Select(k => (object)new { username = Display(k), state = MemberState(me, k), admin = IsAdmin(s, k), roles = MemberRoleIds(s.Id, k), moderator = IsModerator(s, k), mutedUntil = MutedUntil(s.Id, k) }).ToList(),
             categories = CategoriesOf(s.Id).Select(c => (object)new { id = c.Id, name = c.Name, position = c.Position }).ToList(),
             roles = RolesOf(s.Id).Select(RoleView).ToList(),
@@ -176,11 +180,14 @@ namespace Recharge.Server
                 string title = CleanGroupName(name);
                 if (title.Length == 0) throw new SocialException(400, "A channel needs a name.");
                 string channelKind = (kind ?? "text").Trim().ToLowerInvariant();
-                if (channelKind != "text" && channelKind != "voice") throw new SocialException(400, "A channel is either text or voice.");
+                bool announce = channelKind == "announcement";
+                if (announce) channelKind = "text";
+                if (channelKind != "text" && channelKind != "voice") throw new SocialException(400, "A channel is text, announcement or voice.");
                 string cat = CategoryIn(s, categoryId);
                 int next = ChannelsOf(s.Id).Select(c => c.Position).DefaultIfEmpty(-1).Max() + 1;
                 ChannelRec c = AddChannelLocked(s, title, "", next, channelKind);
                 c.CategoryId = cat;
+                c.Announce = announce;
                 _channels.Put(c.Id, c);
                 PushServer(s);
                 return ChannelView(c);
@@ -197,12 +204,21 @@ namespace Recharge.Server
             return cat;
         }
 
-        public object UpdateChannel(string meName, string id, string channelId, string? name, string? topic, int? position, string? categoryId = null)
+        /// <summary>
+        /// Name, topic, position, category and the announcement flag need an admin; slow mode is a moderator setting.
+        /// A null field is left alone.
+        /// </summary>
+        public object UpdateChannel(string meName, string id, string channelId, string? name, string? topic, int? position, string? categoryId = null, int? slowMode = null, bool? announce = null)
         {
             lock (_gate)
             {
-                ServerRec s = ManagedServerFor(Norm(meName), id);
+                string me = Norm(meName);
+                ServerRec s = ServerFor(me, id);
+                bool adminFields = name is not null || topic is not null || position is not null || categoryId is not null || announce is not null;
+                if (adminFields && !IsAdmin(s, me)) throw new SocialException(403, "Only the server's owner or an admin can do that.");
+                if (slowMode is not null && !IsModerator(s, me)) throw new SocialException(403, "Only moderators can change slow mode.");
                 ChannelRec c = ChannelFor(s, channelId);
+                if ((slowMode is not null || announce is not null) && c.Kind == "voice") throw new SocialException(400, "Voice channels don't carry messages.");
                 if (name is not null)
                 {
                     string title = CleanGroupName(name);
@@ -217,6 +233,13 @@ namespace Recharge.Server
                 }
                 if (position is not null) c.Position = (int)Math.Clamp(position.Value, -1000, 1000);
                 if (categoryId is not null) c.CategoryId = CategoryIn(s, categoryId);
+                if (announce is not null) c.Announce = announce.Value;
+                if (slowMode is not null)
+                {
+                    int secs = Math.Clamp(slowMode.Value, 0, MaxSlowModeSeconds);
+                    if (secs != c.SlowModeSeconds) LogModeration(s.Id, "slowmode", "#" + c.Name, me, secs == 0 ? "off" : secs + " s", 0);
+                    c.SlowModeSeconds = secs;
+                }
                 _channels.Put(c.Id, c);
                 PushServer(s);
                 return ChannelView(c);

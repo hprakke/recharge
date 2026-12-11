@@ -4,6 +4,8 @@ import { socialJson } from './api.js';
 import { openFeed, type FeedEvent } from './events.js';
 import { normalizeConversations } from './model.js';
 import { unreadLabel } from './convo.js';
+import { unmutedUnread } from './chatTools.js';
+import { isMuted, onMutes } from './mutes.js';
 
 type Listener = (count: number) => void;
 
@@ -36,7 +38,7 @@ async function refresh(): Promise<void> {
   const mine = ++token;
   try {
     const data = normalizeConversations(await socialJson('GET', '/api/conversations'));
-    if (mine === token && currentUser()) setUnread(data.unread);
+    if (mine === token && currentUser()) setUnread(unmutedUnread(data.conversations, isMuted));   // S12: muted chats don't count
   } catch { /* keep the old number; the next event tries again */ }
 }
 
@@ -47,10 +49,13 @@ export function refreshUnread(delay = 250): void {
 }
 
 function onEvent(event: FeedEvent): void {
-  if (event.type === 'message' || event.type === 'read' || event.type === 'connected' || event.type === 'reset' || event.type === 'friends') refreshUnread();
+  if (event.type === 'message' || event.type === 'read' || event.type === 'read-all' || event.type === 'connected' || event.type === 'reset' || event.type === 'friends') refreshUnread();
 }
 
+let stopMutes: (() => void) | null = null;
+
 function start(): void {
+  if (!stopMutes) stopMutes = onMutes(() => refreshUnread(0));
   if (stopFeed) return;
   stopFeed = openFeed(onEvent);
   refreshUnread(0);

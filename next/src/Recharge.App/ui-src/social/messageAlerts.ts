@@ -8,6 +8,7 @@ import { currentUser, onSession, sessionReady } from '../account/session.js';
 import { go } from '../navigation.js';
 import { toast } from '../components/toast.js';
 import { notifyDesktop } from './desktopNotify.js';
+import { isMuted } from './mutes.js';
 import { messagesRoute, normalizeConversation, normalizeMessage, type Conversation, type Message } from './model.js';
 
 export interface MsgAlert { convId: string; from: string; group: string; text: string; ts: number }
@@ -67,6 +68,8 @@ function previewOf(m: Message): string {
 }
 
 function handle(event: FeedEvent): void {
+  if (event.type === 'read-all') { clearAllAlerts(); return; }
+  if (event.type === 'moderated') { moderated(event); return; }
   if (event.type !== 'message') return;
   const me = currentUser()?.username || '';
   if (!me) return;
@@ -77,6 +80,7 @@ function handle(event: FeedEvent): void {
   const convId = convIdFor(m, conv, me);
   // If you're looking at this very conversation, the Messages view already shows it — don't toast.
   if (active === convId && document.visibilityState === 'visible') return;
+  if (isMuted(convId)) return;   // S12: a muted chat stays quiet (its unread count still shows in the list)
   const group = conv && conv.kind === 'group' ? conv.name : '';
   const preview = previewOf(m);
   const label = group ? group + ' · ' + m.from : m.from;
@@ -86,6 +90,18 @@ function handle(event: FeedEvent): void {
   items.unshift({ convId, from: m.from, group, text: preview, ts: m.ts });
   if (items.length > 24) items = items.slice(0, 24);
   emit();
+}
+
+/** V8 and #27: tell the person what a moderator did to them (a warning shows its reason). */
+function moderated(event: FeedEvent): void {
+  const action = String(event.action || '');
+  const where = typeof event.serverName === 'string' && event.serverName ? ' in ' + event.serverName : '';
+  const reason = typeof event.reason === 'string' && event.reason ? ': ' + event.reason : '';
+  const text = action === 'warn' ? 'A moderator warned you' + where + reason
+    : action === 'timeout' ? 'You were timed out' + where + reason
+      : action === 'kick' ? 'You were removed from a server' + reason
+        : action === 'ban' ? 'You were banned from a server' + reason : '';
+  if (text) toast(text, action === 'warn' ? 'info' : 'error');
 }
 
 function start(): void { if (!stopFeed) stopFeed = openFeed(handle); }

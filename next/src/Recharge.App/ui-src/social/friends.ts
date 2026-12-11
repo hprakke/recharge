@@ -15,6 +15,12 @@ import { socialJson, userPath } from './api.js';
 import { feedConnected, openFeed, type FeedEvent } from './events.js';
 import { joinLobby, parseJoin } from './invites.js';
 import { isJoinable, messagesRoute, normalizeFriends, presenceLabel, stateOf, validateUsername, type Friend, type FriendsData } from './model.js';
+import { sortFriends, type FriendSort } from './chatTools.js';
+import { selectControl } from '../components/select.js';
+
+// S16: how the list is ordered and whether offline friends show; kept while the app runs
+let friendSort: FriendSort = 'status';
+let onlineOnly = false;
 
 /** The person's own picture and frame, at list size: the hub's record (picture, frame) with their profile look on top. */
 function personAvatar(name: string): HTMLElement {
@@ -124,8 +130,16 @@ export function friendsView(): View {
     if (data.friends.length === 0) {
       body.appendChild(emptyState('users', 'No friends yet', 'Add someone by username above. They will see your request here.'));
     } else {
-      const sorted = data.friends.slice().sort((a, b) => Number(b.state !== 'offline') - Number(a.state !== 'offline') || a.username.localeCompare(b.username));
-      body.appendChild(section('Friends', data.friends.length, h('p', { className: 'dim social-note', text: online + ' online' }), ...sorted.map(row)));
+      const sorted = sortFriends(data.friends, friendSort, onlineOnly);
+      const sortSel = selectControl([{ value: 'status', label: 'Online first' }, { value: 'name', label: 'Name (A-Z)' }, { value: 'recent', label: 'Newest friends' }],
+        { label: 'Sort', value: friendSort, onChange: (v) => { friendSort = v === 'name' || v === 'recent' ? v : 'status'; paint(); } });
+      const onlyBox = h('input', { attrs: { type: 'checkbox' } });
+      onlyBox.checked = onlineOnly;
+      onlyBox.addEventListener('change', () => { onlineOnly = onlyBox.checked; paint(); });
+      const tools = h('div', { className: 'social-friend-tools' }, h('p', { className: 'dim social-note', text: online + ' online' }), sortSel,
+        h('label', { className: 'settings-check' }, onlyBox, h('span', { text: 'Online only' })));
+      const rows = sorted.length ? sorted.map(row) : [h('p', { className: 'dim', text: 'None of your friends are online right now.' })];
+      body.appendChild(section('Friends', data.friends.length, tools, ...rows));
     }
     if (data.blocked.length > 0) {
       const toggle = button(showBlocked ? 'Hide' : 'Show', { kind: 'ghost', onClick: () => { showBlocked = !showBlocked; paint(); } });

@@ -1,13 +1,31 @@
 /** Talking to the social server. Every request goes through the app, which adds the hub session token. */
 import { call } from '../bridge.js';
-import { normalizeCategory, normalizeChannel, normalizeRole, normalizeServer, normalizeServers, type Category, type Channel, type Role, type Server } from './model.js';
+import { normalizeCategory, normalizeChannel, normalizeMessage, normalizeRole, normalizeServer, normalizeServers, type Category, type Channel, type Message, type Role, type Server } from './model.js';
+import type { Invite } from './chatTools.js';
 
 export class SocialError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** V1: seconds to wait before trying again (rate limits, slow mode); 0 when the server gave none. */
+  retryAfter: number;
+  constructor(status: number, message: string, retryAfter = 0) {
     super(message);
     this.status = status;
+    this.retryAfter = retryAfter;
   }
+}
+
+/** "Slow down (try again in 4 s)": the server's words plus how long to wait, rounded up to whole seconds. */
+export function withRetry(message: string, retryAfter: unknown): string {
+  if (typeof retryAfter !== 'number' || !Number.isFinite(retryAfter) || retryAfter <= 0) return message;
+  if (/try again in \d+ s/.test(message)) return message;
+  return message + ' (try again in ' + Math.max(1, Math.ceil(retryAfter)) + ' s)';
+}
+
+function retryOf(body: string): number {
+  try {
+    const json = JSON.parse(body) as { retry_after?: unknown };
+    return typeof json.retry_after === 'number' && json.retry_after > 0 ? json.retry_after : 0;
+  } catch { return 0; }
 }
 
 interface Reply { status: number; body: string }
@@ -16,7 +34,7 @@ function messageOf(status: number, body: string): string {
   try {
     const json = JSON.parse(body) as { error?: unknown; retry_after?: unknown };
     if (typeof json.error === 'string' && json.error) {
-      if (status === 429 && typeof json.retry_after === 'number') return json.error + ' (try again in ' + json.retry_after + ' s)';
+      if (status === 429) return withRetry(json.error, json.retry_after);
       return json.error;
     }
   } catch {
@@ -30,7 +48,7 @@ function messageOf(status: number, body: string): string {
 /** A JSON request. Throws SocialError with the server's own message for any non-2xx answer. */
 export async function socialJson<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   const reply = await call<Reply>('social.request', body === undefined ? { method, path } : { method, path, body });
-  if (reply.status < 200 || reply.status >= 300) throw new SocialError(reply.status, messageOf(reply.status, reply.body));
+  if (reply.status < 200 || reply.status >= 300) throw new SocialError(reply.status, messageOf(reply.status, reply.body), retryOf(reply.body));
   if (!reply.body) return {} as T;
   try {
     return JSON.parse(reply.body) as T;
@@ -92,15 +110,15 @@ export function createServer(name: string): Promise<Server> {
   return socialJson<unknown>('POST', '/api/servers', { name }).then((raw) => one(raw, normalizeServer));
 }
 
-export function createChannel(serverId: string, name: string, kind?: 'text' | 'voice', categoryId?: string): Promise<Channel> {
+export function createChannel(serverId: string, name: string, kind?: 'text' | 'voice' | 'announcement', categoryId?: string): Promise<Channel> {
   const body: Record<string, unknown> = { name };
   if (kind) body.kind = kind;
   if (categoryId) body.categoryId = categoryId;
   return socialJson<unknown>('POST', serverPath(serverId) + '/channels', body).then((raw) => one(raw, normalizeChannel));
 }
 
-/** Manage-only channel edit; omitted fields are left alone by the server. categoryId: "" moves it to uncategorised. */
-export function renameChannel(serverId: string, channelId: string, patch: { name?: string; topic?: string; position?: number; categoryId?: string }): Promise<Channel> {
+/** Channel edit; omitted fields are left alone by the server. categoryId: "" moves it to uncategorised. slowMode is a moderator setting, the rest need an admin. */
+export function renameChannel(serverId: string, channelId: string, patch: { name?: string; topic?: string; position?: number; categoryId?: string; slowMode?: number; announce?: boolean }): Promise<Channel> {
   return socialJson<unknown>('PATCH', serverPath(serverId) + '/channels/' + userPath(channelId), patch).then((raw) => one(raw, normalizeChannel));
 }
 
@@ -135,15 +153,62 @@ export function deleteRole(serverId: string, roleId: string): Promise<void> {
   return socialJson('DELETE', serverPath(serverId) + '/roles/' + userPath(roleId)).then(() => undefined);
 }
 // ---- moderation (#27) ----
-export type ModAction = 'kick' | 'ban' | 'unban' | 'timeout';
-export function moderate(serverId: string, action: ModAction, username: string, reason = '', minutes = 0): Promise<void> {
-  return socialJson('POST', serverPath(serverId) + '/moderation', { action, username, reason, minutes }).then(() => undefined);
+export type ModAction = 'kick' | 'ban' | 'unban' | 'timeout' | 'warn' | 'purge';
+/** `count` is for purge: how many of their newest messages to delete. Resolves with what the server says (purge: `removed`). */
+export function moderate(serverId: string, action: ModAction, username: string, reason = '', minutes = 0, count = 0): Promise<{ removed?: number }> {
+  return socialJson<{ removed?: number }>('POST', serverPath(serverId) + '/moderation', { action, username, reason, minutes, count });
 }
 export interface ModLogEntry { id: string; action: string; target: string; by: string; reason: string; until: number; ts: number }
 export interface ModerationLog { log: ModLogEntry[]; bans: Array<{ username: string; reason: string }> }
-export function moderationLog(serverId: string): Promise<ModerationLog> {
-  return socialJson<ModerationLog>('GET', serverPath(serverId) + '/moderation').then((r) => ({ log: Array.isArray(r?.log) ? r.log : [], bans: Array.isArray(r?.bans) ? r.bans : [] }));
+export function moderationLog(serverId: string, action = ''): Promise<ModerationLog> {
+  return socialJson<ModerationLog>('GET', serverPath(serverId) + '/moderation' + (action ? '?action=' + encodeURIComponent(action) : '')).then((r) => ({ log: Array.isArray(r?.log) ? r.log : [], bans: Array.isArray(r?.bans) ? r.bans : [] }));
 }
+/** S5: the server's word filter (moderators). */
+export function setWordFilter(serverId: string, words: string[], mode: 'block' | 'mask'): Promise<void> {
+  return socialJson('PUT', serverPath(serverId) + '/filter', { words, mode }).then(() => undefined);
+}
+
+// ---- invites (S13, V9) ----
+export function createInvite(serverId: string, expiresIn: number, maxUses: number): Promise<Invite> {
+  return socialJson<Invite>('POST', serverPath(serverId) + '/invites', { expiresIn, maxUses });
+}
+export function listInvites(serverId: string): Promise<Invite[]> {
+  return socialJson<{ invites?: Invite[] }>('GET', serverPath(serverId) + '/invites').then((r) => (Array.isArray(r?.invites) ? r.invites : []));
+}
+export function revokeInvite(serverId: string, code: string): Promise<void> {
+  return socialJson('DELETE', serverPath(serverId) + '/invites/' + encodeURIComponent(code)).then(() => undefined);
+}
+export interface InvitePreview { code: string; serverId: string; name: string; memberCount: number; member: boolean; expires: number }
+export function previewInvite(code: string): Promise<InvitePreview> {
+  return socialJson<InvitePreview>('GET', '/api/invites/' + encodeURIComponent(code));
+}
+export function joinInvite(code: string): Promise<Server> {
+  return socialJson<unknown>('POST', '/api/invites/' + encodeURIComponent(code) + '/join').then((raw) => one(raw, normalizeServer));
+}
+
+// ---- conversation tools ----
+const convPathOf = (key: string): string => '/api/conversations/' + userPath(key);
+/** S1: search the whole history of one conversation, newest first. */
+export function searchConversation(convKey: string, q: string, before = 0): Promise<{ results: Message[]; hasMore: boolean }> {
+  return socialJson<{ results?: unknown[]; hasMore?: boolean }>('GET', convPathOf(convKey) + '/search?q=' + encodeURIComponent(q) + (before ? '&before=' + before : '') + '&limit=25')
+    .then((r) => ({ results: (Array.isArray(r?.results) ? r.results : []).map(normalizeMessage).filter((m) => m.id > 0), hasMore: r?.hasMore === true }));
+}
+/** S7: tell the others you're typing (fire and forget). */
+export function sendTyping(convKey: string): void {
+  void socialJson('POST', convPathOf(convKey) + '/typing').catch(() => undefined);
+}
+/** S10: every conversation and channel read up to now. */
+export function markAllRead(): Promise<void> {
+  return socialJson('POST', '/api/conversations/read-all').then(() => undefined);
+}
+/** S2: a channel's pinned messages, newest pin first. */
+export function listPins(channelId: string): Promise<Message[]> {
+  return socialJson<{ pins?: unknown[] }>('GET', convPathOf(channelId) + '/pins').then((r) => (Array.isArray(r?.pins) ? r.pins : []).map(normalizeMessage).filter((m) => m.id > 0));
+}
+export function setPinned(channelId: string, messageId: number, pin: boolean): Promise<void> {
+  return (pin ? socialJson('POST', convPathOf(channelId) + '/pins', { messageId }) : socialJson('DELETE', convPathOf(channelId) + '/pins/' + messageId)).then(() => undefined);
+}
+
 /** Set a member's whole role list. */
 export function setMemberRoles(serverId: string, username: string, roleIds: string[]): Promise<void> {
   return socialJson('PUT', serverPath(serverId) + '/members/' + userPath(username) + '/roles', { roleIds }).then(() => undefined);

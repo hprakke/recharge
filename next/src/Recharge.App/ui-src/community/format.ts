@@ -207,6 +207,19 @@ export interface ThreadRow {
 
 export interface ThreadPage { threads: ThreadRow[]; page: number; pages: number; total: number }
 
+export type ThreadSort = 'active' | 'new' | 'replies';
+
+/**
+ * S14: order one page of threads: pinned first, then newest (created), most replies, or latest activity. The hub sorts
+ * the whole list for 'active'/'new'; for 'replies' this keeps the page right even on a hub that doesn't know that sort.
+ */
+export function sortThreadRows(rows: ThreadRow[], sort: ThreadSort): ThreadRow[] {
+  const t = (s: string): number => { const v = Date.parse(s); return Number.isFinite(v) ? v : 0; };
+  const key = (r: ThreadRow): number => sort === 'new' ? t(r.createdAt) : sort === 'replies' ? r.replyCount : t(r.lastActivity || r.createdAt);
+  return rows.slice().sort((a, b) => Number(b.pinned) - Number(a.pinned) || key(b) - key(a)
+    || t(b.lastActivity || b.createdAt) - t(a.lastActivity || a.createdAt) || b.id - a.id);
+}
+
 export function normalizeThreadPage(json: unknown): ThreadPage {
   const root = obj(json);
   const rows = Array.isArray(root.posts) ? root.posts : [];
