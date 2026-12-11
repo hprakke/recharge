@@ -7,11 +7,12 @@ import { go } from '../navigation.js';
 import { attachRenderedPreview, wantsRenderedPreview } from '../lib/mapPreview.js';
 import { gunSettingsSection } from './gunSettings.js';
 import { sourceBadge, sourceCodeLink } from './sourceLink.js';
-import { authorName, fitImage, kindPlaceholder, statusBadge } from './itemCard.js';
+import { authorName, favouriteButton, fitImage, itemMedia, kindPlaceholder, statusBadge } from './itemCard.js';
+import { isFavourite, toggleFavourite } from '../lib/libraryNav.js';
 import { skinCanvas, skinAnimator, filmStrip, looksLikeSheet, type SkinAnim } from '../lib/skinThumb.js';
 import { backgroundApplyButton } from '../backgrounds/applyButton.js';
 import { imageBlobUrl } from '../lib/hub.js';
-import { actionsOf, itemWebUrl, KIND_LABEL, type Item } from '../lib/library.js';
+import { actionsOf, itemRoute, itemWebUrl, KIND_LABEL, LAST_PLAYED_KEY, type Item, type LastPlayed } from '../lib/library.js';
 import { loadComments, postComment, type Comment } from '../lib/hub.js';
 import { currentUser } from '../account/session.js';
 import { openAuthModal } from '../account/index.js';
@@ -345,6 +346,62 @@ export interface DetailOptions {
   otherNames?: string[];
   /** Called after an install, update or remove succeeded, so the page can reload what is installed. */
   onChanged?: (item: Item) => void;
+  /** Other items by the same author, for the "More by" row (#L15). */
+  moreByAuthor?: (item: Item) => Item[];
+  /** The author's name was clicked: show everything by them (#L6). */
+  onAuthor?: (author: string) => void;
+  /** The star was toggled (#L1); the mark itself is already saved. */
+  onFavourite?: (item: Item, on: boolean) => void;
+}
+
+/** Copies the item's hub page address, which opens in any browser (#L14). */
+function copyLinkButton(item: Item): HTMLButtonElement {
+  return button('Copy link', {
+    kind: 'secondary',
+    icon: 'forum',
+    title: 'Copy a link to this item on the hub',
+    onClick: () => {
+      const url = itemWebUrl(item.kind, item.id);
+      const done = (): void => { toast('Link copied', 'success'); };
+      const show = (): void => { toast(url, 'info'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, show);
+      else show();
+    },
+  });
+}
+
+/** Starts IGTAP (modded) straight into an installed map, and remembers it for the home page's "Last played" card (H2). */
+function playMapButton(item: Item, folder: string): HTMLButtonElement {
+  const play = button('Play', { kind: 'secondary', icon: 'play', title: 'Start the game straight into this map' });
+  play.addEventListener('click', () => {
+    play.disabled = true;
+    call('game.testMap', { folder }).then(() => {
+      rememberLastPlayed(item, folder);
+      toast('Starting ' + item.name + '…', 'success');
+    }, (error) => toast('Could not start the map: ' + describeError(error), 'error'))
+      .finally(() => window.setTimeout(() => { play.disabled = false; }, 3000));
+  });
+  return play;
+}
+
+function rememberLastPlayed(item: Item, folder: string): void {
+  const record: LastPlayed = { kind: 'maps', id: item.id, folder, name: item.name, at: Date.now() };
+  try { localStorage.setItem(LAST_PLAYED_KEY, JSON.stringify(record)); } catch { /* just not remembered */ }
+}
+
+/** "More by <author>": up to six of their other items, each opening its own panel (#L15). */
+function moreBySection(item: Item, others: Item[]): HTMLElement {
+  const section = h('section', { className: 'detail-more' });
+  section.appendChild(h('h3', { className: 'detail-h', text: 'More by ' + item.author }));
+  const row = h('div', { className: 'detail-more-row' });
+  for (const other of others) {
+    const tile = h('a', { className: 'detail-more-tile', attrs: { href: itemRoute(other), title: other.name } });
+    tile.appendChild(itemMedia(other));
+    tile.appendChild(h('span', { className: 'detail-more-name', text: other.name }));
+    row.appendChild(tile);
+  }
+  section.appendChild(row);
+  return section;
 }
 
 const PAST: Record<string, string> = { install: 'Installed', update: 'Updated', remove: 'Removed' };
@@ -361,7 +418,10 @@ function localActions(item: Item, folder: string, options: DetailOptions): HTMLE
   const box = h('div', {});
   const actions = h('div', { className: 'detail-actions' });
   const status = h('p', { className: 'detail-status dim', attrs: { role: 'status' } });
-  if (item.kind === 'maps') actions.appendChild(amplifierButton(folder));
+  if (item.kind === 'maps') {
+    if (options.gameFound !== false) actions.appendChild(playMapButton(item, folder));
+    actions.appendChild(amplifierButton(folder));
+  }
   const remove = button('Remove', { kind: 'danger', title: 'Remove this folder (a backup is kept)' });
   let confirming = false;
   remove.addEventListener('click', () => {
@@ -447,7 +507,10 @@ function actionButtons(item: Item, options: DetailOptions): HTMLElement {
   actions.appendChild(remove);
   const toggle = modSwitch(item, () => options.onChanged?.(item));
   if (toggle) actions.appendChild(toggle);
-  if (item.kind === 'maps' && item.installed && item.installed.folder) actions.appendChild(amplifierButton(item.installed.folder));
+  if (item.kind === 'maps' && item.installed && item.installed.folder) {
+    if (options.gameFound !== false) actions.appendChild(playMapButton(item, item.installed.folder));
+    actions.appendChild(amplifierButton(item.installed.folder));
+  }
   // an installed background or playlist can be shown behind the app straight from its page
   if ((item.kind === 'backgrounds' || item.kind === 'playlists') && item.installed && item.installed.folder) {
     actions.appendChild(backgroundApplyButton(item.kind, item.installed.folder, item.name));
@@ -461,6 +524,7 @@ function actionButtons(item: Item, options: DetailOptions): HTMLElement {
       },
     })
   );
+  actions.appendChild(copyLinkButton(item));
   const box = h('div', { className: 'detail-action-box' });
   box.appendChild(actions);
   box.appendChild(status);
@@ -482,9 +546,24 @@ export function buildDetail(item: Item, options: DetailOptions = {}): Detail {
   head.appendChild(h('p', { className: 'detail-kind', text: KIND_LABEL[item.kind] }));
   const title = h('h2', { className: 'detail-title', text: item.name });
   const titleMark = sourceBadge(item, 20);
-  head.appendChild(titleMark ? h('div', { className: 'detail-title-row' }, title, titleMark) : title);
+  // The favourite star sits beside the title (#L1).
+  const favKey = item.kind + ':' + item.id;
+  const star = favouriteButton(item.name, isFavourite(favKey), () => {
+    const on = toggleFavourite(favKey);
+    options.onFavourite?.(item, on);
+    return on;
+  }, 'detail-fav');
+  head.appendChild(h('div', { className: 'detail-title-row' }, title, ...(titleMark ? [titleMark] : []), star));
   if (item.author) {
-    head.appendChild(h('p', { className: 'detail-by' }, 'by ', authorName(item.author, item.color)));
+    const by = authorName(item.author, item.color);
+    if (options.onAuthor) {
+      // the name filters the Library to everything by this author (#L6)
+      const link = h('button', { className: 'detail-author-link', attrs: { type: 'button', title: 'Show everything by ' + item.author } }, by);
+      link.addEventListener('click', () => options.onAuthor?.(item.author));
+      head.appendChild(h('p', { className: 'detail-by' }, 'by ', link));
+    } else {
+      head.appendChild(h('p', { className: 'detail-by' }, 'by ', by));
+    }
   }
   if (item.credits) {
     head.appendChild(h('p', { className: 'detail-credits dim', text: 'with ' + item.credits }));
@@ -522,6 +601,8 @@ export function buildDetail(item: Item, options: DetailOptions = {}): Detail {
     info.appendChild(actionButtons(item, options));
     if (item.kind === 'mods' && item.installed && (item.modId === 'recharge.gun' || item.installed.folder === 'recharge.gun')) main.appendChild(gunSettingsSection());
     // Comments sit on the side (the details column), filling the space beside the tall preview.
+    const others = item.author && options.moreByAuthor ? options.moreByAuthor(item) : [];
+    if (others.length > 0) info.appendChild(moreBySection(item, others));
     if (item.kind !== 'games') info.appendChild(commentsSection(item));
   }
   return { element: root, dispose: () => dispose.forEach((fn) => fn()) };

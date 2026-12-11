@@ -176,7 +176,7 @@ export function fitImage(image: HTMLImageElement, box: HTMLElement, mode: 'cover
 export interface CardSelect {
   selected: boolean;
   /** Where this card is in a running queue. */
-  state?: 'queued' | 'installing' | 'installed' | 'failed';
+  state?: 'queued' | 'installing' | 'installed' | 'removing' | 'removed' | 'failed';
   /** Why it failed. */
   message?: string;
   /** Whether it can be queued (already-installed items cannot). */
@@ -189,7 +189,7 @@ export interface CardSelect {
   busy?: boolean;
 }
 
-const QUEUE_TEXT = { queued: 'Queued', installing: 'Installing…', installed: 'Installed', failed: 'Failed' };
+const QUEUE_TEXT = { queued: 'Queued', installing: 'Installing…', installed: 'Installed', removing: 'Removing…', removed: 'Removed', failed: 'Failed' };
 
 /**
  * A library card that can also be queued: the body still opens the details; the corner check toggles the queue
@@ -202,8 +202,8 @@ export function selectableCard(item: Item, select: CardSelect): HTMLElement {
   if (select.canSelect || select.selected) {
     const check = h('button', {
       className: 'card-select',
-      title: select.selected ? 'Remove from the install queue' : 'Add to the install queue',
-      attrs: { type: 'button', role: 'checkbox', 'aria-checked': select.selected ? 'true' : 'false', 'aria-label': 'Queue ' + item.name + ' to install' },
+      title: select.selected ? 'Remove from the selection' : 'Select (to install, update or remove together)',
+      attrs: { type: 'button', role: 'checkbox', 'aria-checked': select.selected ? 'true' : 'false', 'aria-label': 'Select ' + item.name },
     });
     if (select.selected) check.appendChild(icon('check', 18));
     check.addEventListener('click', select.onToggle);
@@ -234,14 +234,33 @@ export function selectableCard(item: Item, select: CardSelect): HTMLElement {
  */
 export function setCellSelected(cell: HTMLElement, name: string, selected: boolean): void {
   cell.classList.toggle('is-selected', selected);
-  for (const s of ['queued', 'installing', 'installed', 'failed']) cell.classList.remove('is-' + s);
+  for (const s of ['queued', 'installing', 'installed', 'removing', 'removed', 'failed']) cell.classList.remove('is-' + s);
   cell.querySelector('.card-queue')?.remove();
   const check = cell.querySelector<HTMLElement>('.card-select');
   if (!check) return;
   check.setAttribute('aria-checked', selected ? 'true' : 'false');
-  check.title = selected ? 'Remove from the install queue' : 'Add to the install queue';
-  check.setAttribute('aria-label', 'Queue ' + name + ' to install');
+  check.title = selected ? 'Remove from the selection' : 'Select (to install, update or remove together)';
+  check.setAttribute('aria-label', 'Select ' + name);
   check.replaceChildren(...(selected ? [icon('check', 18)] : []));
+}
+
+/** A star toggle for an item's favourite mark (#L1). onToggle returns the new state; the button redraws itself. */
+export function favouriteButton(name: string, on: boolean, onToggle: () => boolean, className = 'card-fav'): HTMLButtonElement {
+  const star = h('button', { className, attrs: { type: 'button' } }) as HTMLButtonElement;
+  const paint = (value: boolean): void => {
+    star.classList.toggle('is-on', value);
+    star.textContent = value ? '★' : '☆';
+    star.title = value ? 'Remove from favourites' : 'Add to favourites';
+    star.setAttribute('aria-pressed', value ? 'true' : 'false');
+    star.setAttribute('aria-label', (value ? 'Unstar ' : 'Star ') + name);
+  };
+  paint(on);
+  star.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    paint(onToggle());
+  });
+  return star;
 }
 
 /** A library card: image (or placeholder), name, author, kind and status badges. */

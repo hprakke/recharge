@@ -14,8 +14,8 @@ export const KIND_LABEL: Record<Kind, string> = {
   games: 'Game',
 };
 export type Status = 'installed' | 'update' | null;
-export type Sort = 'new' | 'updated' | 'name' | 'popular';
-export const SORTS: Sort[] = ['new', 'updated', 'name', 'popular'];
+export type Sort = 'new' | 'updated' | 'name' | 'author' | 'popular';
+export const SORTS: Sort[] = ['new', 'updated', 'name', 'author', 'popular'];
 export type Mode = 'discover' | 'installed' | 'updates';
 export const MODES: Mode[] = ['discover', 'installed', 'updates'];
 
@@ -395,6 +395,11 @@ export function sortItems(items: Item[], sort: Sort): Item[] {
   const list = items.slice();
   if (sort === 'name') {
     list.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  } else if (sort === 'author') {
+    // Author A-Z, items without an author last; one author's items by name.
+    list.sort((a, b) => (a.author ? 0 : 1) - (b.author ? 0 : 1)
+      || a.author.localeCompare(b.author, undefined, { sensitivity: 'base' })
+      || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   } else if (sort === 'new') {
     list.sort((a, b) => time(b.createdAt) - time(a.createdAt));
   } else {
@@ -453,3 +458,89 @@ export function installedCounts(mine: Array<Pick<Item, 'kind'>>): Record<Summary
   }
   return counts;
 }
+
+// ---- Home overnight: greeting, tips, hub stats, friends online, last played. Pure. ----
+
+/** "Good morning", "Good afternoon", "Good evening" or (late at night) "Up late", with the name when signed in. */
+export function greeting(hour: number, name?: string | null): string {
+  const h = ((Math.floor(hour) % 24) + 24) % 24;
+  const part = h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  return name ? part + ', ' + name : part;
+}
+
+/** Short tips about Recharge features, one shown per day on the home page. */
+export const TIPS: readonly string[] = [
+  'Press Ctrl+P to open the command palette and jump anywhere.',
+  'In the Library, number keys 1 to 6 switch tabs.',
+  'Arrow keys move between Library cards; Enter opens one.',
+  'Star an item to keep it in your Favourites filter.',
+  'Tick the corner box on several cards to install, update or remove them in one go.',
+  'Click an author\'s name on a card to see everything they made.',
+  'Map descriptions can carry #tags: click one in the Library to filter by it.',
+  'Amplifier maps can be edited together: start a co-editing room and share its code.',
+  'Test a map straight from the Amplifier with Test in game.',
+  'Play modded starts IGTAP with your mods; Play starts it vanilla.',
+  'Surprise me in the Maps tab picks a random map for you.',
+  'Press ? to see every keyboard shortcut.',
+];
+
+/** The same tip all day, a different one the next day. offset steps through the tips from there. */
+export function tipOfDay(now: Date, tips: readonly string[] = TIPS, offset = 0): string {
+  if (tips.length === 0) return '';
+  const day = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000);
+  return tips[(((day + offset) % tips.length) + tips.length) % tips.length];
+}
+
+/** How many maps, mods and skins the hub offers (built-in mods not counted); null for a kind that did not load. */
+export function hubStats(lists: Pick<Lists, 'maps' | 'mods' | 'skins'>): { maps: number | null; mods: number | null; skins: number | null } {
+  const count = (list: Item[] | null): number | null => (list ? list.filter((item) => !isEmbeddedMod(item)).length : null);
+  return { maps: count(lists.maps), mods: count(lists.mods), skins: count(lists.skins) };
+}
+
+/** "120 maps · 31 mods · 48 skins", leaving out kinds that did not load; '' when none did. */
+export function hubStatsLine(stats: { maps: number | null; mods: number | null; skins: number | null }): string {
+  const part = (n: number | null, one: string, many: string): string => (n === null ? '' : n + ' ' + (n === 1 ? one : many));
+  return [part(stats.maps, 'map', 'maps'), part(stats.mods, 'mod', 'mods'), part(stats.skins, 'skin', 'skins')].filter(Boolean).join(' · ');
+}
+
+const PRESENCE_ORDER: Record<string, number> = { lobby: 0, editing: 1, game: 2, online: 3 };
+
+/** Friends who are not offline: joinable ones first (lobby, editing), then in game, then online; A-Z within. At most n. */
+export function onlineFriends<T extends { username: string; state: string }>(friends: T[], n: number): T[] {
+  return friends
+    .filter((friend) => friend.state in PRESENCE_ORDER)
+    .sort((a, b) => PRESENCE_ORDER[a.state] - PRESENCE_ORDER[b.state] || a.username.localeCompare(b.username, undefined, { sensitivity: 'base' }))
+    .slice(0, n);
+}
+
+export const LAST_PLAYED_KEY = 'recharge:home:lastPlayed';
+
+/** The map last started from Recharge (its Library item and installed folder). */
+export interface LastPlayed { kind: Kind; id: string; folder: string; name: string; at: number }
+
+/** Reads the stored last-played record; anything malformed is null. */
+export function parseLastPlayed(raw: string | null): LastPlayed | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown>;
+    if (!v || typeof v !== 'object') return null;
+    if (v.kind !== 'maps' || typeof v.id !== 'string' || typeof v.folder !== 'string' || !v.folder || typeof v.name !== 'string') return null;
+    return { kind: 'maps', id: v.id, folder: v.folder, name: v.name || v.folder, at: typeof v.at === 'number' ? v.at : 0 };
+  } catch { return null; }
+}
+
+/** "just now", "5 minutes ago", "3 hours ago", "2 days ago", or '' for no time. */
+export function timeAgo(at: number, now: number): string {
+  if (!at) return '';
+  const minutes = Math.max(0, Math.floor((now - at) / 60_000));
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return minutes + (minutes === 1 ? ' minute ago' : ' minutes ago');
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + (hours === 1 ? ' hour ago' : ' hours ago');
+  const days = Math.floor(hours / 24);
+  return days + (days === 1 ? ' day ago' : ' days ago');
+}
+
+/** Home cards that can be hidden (and brought back). */
+export const DISMISSABLE_CARDS = ['quick', 'tip', 'friends', 'lastPlayed'] as const;
+export const HOME_HIDDEN_KEY = 'recharge:home:hidden';

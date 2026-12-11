@@ -1023,3 +1023,68 @@ canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); heig
 .shortcut-table { border-collapse: collapse; width: 100%; }
 .shortcut-table td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .shortcut-table td:first-child { white-space: nowrap; }
+
+/* Library + Home overnight */
+/* Favourite star on cards and in the detail panel (L1). */
+.card-fav, .detail-fav { display: grid; place-items: center; padding: 0; border: 1px solid var(--border-hi); background: var(--surface-2); color: var(--text-dim); font: inherit; line-height: 1; cursor: pointer; }
+.card-fav { position: absolute; top: 8px; right: 8px; z-index: 2; width: 28px; height: 28px; border-radius: 6px; font-size: 18px; opacity: 0; transition: opacity .12s; }
+.item-cell:hover .card-fav, .card-fav:focus-visible, .card-fav.is-on { opacity: 1; }
+.item-cell:has(.card-count) .card-fav { top: 42px; }
+.detail-fav { width: 34px; height: 34px; border-radius: var(--radius); font-size: 22px; flex: none; }
+.card-fav:hover, .detail-fav:hover { color: var(--text); border-color: var(--line-hi); }
+.card-fav.is-on, .detail-fav.is-on { color: #ffd166; border-color: color-mix(in srgb, #ffd166 60%, transparent); }
+.status-chip-fav.is-on { color: #1a1406; background: #ffd166; border-color: #ffd166; }
+/* Recently viewed strip (L2). */
+.library-recent { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-1); min-width: 0; }
+.library-recent[hidden] { display: none; }
+.recent-label { flex: none; color: var(--text-dim); font-size: 15px; text-transform: uppercase; letter-spacing: 1px; }
+.recent-row { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.recent-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 220px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--text); font-size: 17px; }
+.recent-chip svg { flex: none; color: var(--kind, var(--green)); }
+.recent-chip:hover { border-color: var(--kind, var(--green)); color: var(--text); background: var(--hover); }
+.recent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Density and list toggles (L3, L4). */
+.lib-toggles { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.lib-toggle { height: 30px; padding: 0 10px; border: 0; background: var(--surface-1); color: var(--text-dim); font: inherit; font-size: 17px; cursor: pointer; }
+.lib-toggle + .lib-toggle { border-left: 1px solid var(--border); }
+.lib-toggle:hover { color: var(--text); }
+.lib-toggle.is-on { background: color-mix(in srgb, var(--green) 18%, var(--surface-1)); color: var(--text); }
+.library-list.is-compact .card-grid { gap: 8px; }
+.library-list.is-compact .card-name { font-size: 18px; }
+.library-list.is-compact .card-body { padding: 5px 8px 7px; }
+.library-list.is-compact .card-meta { font-size: 15px; min-height: 18px; }
+/* List view: one row per item, picture on the left. */
+.library-list.is-rows .card-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.library-list.is-rows .item-card { flex-direction: row; align-items: stretch; }
+.library-list.is-rows .card-media { flex: none; width: 160px; aspect-ratio: 16 / 9; }
+.library-list.is-compact.is-rows .card-media { width: 96px; }
+.library-list.is-rows .card-body { flex: 1; flex-direction: row; align-items: center; gap: 14px; }
+.library-list.is-rows .card-name { flex: 0 1 40%; }
+.library-list.is-rows .card-meta { flex: 1; }
+.library-list.is-rows .card-badges { margin: 0 52px 0 0; flex-wrap: nowrap; }
+.library-list.is-rows .card-fav { top: 50%; right: 52px; transform: translateY(-50%); }
+.library-list.is-rows .card-install { bottom: 50%; transform: translateY(50%); }
+.library-list.is-rows .card-ph .ph-caption { display: none; }
+/* Author names on Library cards filter by that author (L6). */
+.library-list .card-meta .author:not(.dim) { cursor: pointer; }
+.library-list .card-meta .author:not(.dim):hover { text-decoration: underline; text-underline-offset: 3px; }
+.detail-author-link { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.detail-author-link:hover .author { text-decoration: underline; text-underline-offset: 3px; }
+/* Removable author/tag filters and #tag suggestions (L6, L13). */
+.library-summary { flex-wrap: wrap; }
+.filter-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 10px; border: 1px solid var(--green); border-radius: 999px; background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--text); font: inherit; font-size: 16px; cursor: pointer; }
+.filter-chip svg { color: var(--text-dim); }
+.filter-chip:hover svg { color: var(--danger); }
+.tag-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.tag-chips-label { margin-right: 2px; }
+.tag-chip { height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-dim); font: inherit; font-size: 15px; cursor: pointer; }
+.tag-chip:hover { color: var(--text); border-color: var(--green); }
+/* Queue: removing (L9). */
+.is-removing .card-queue { color: var(--danger); }
+.is-removed .card-queue { color: var(--text-dim); }
+/* More by this author (L15). */
+.detail-more { margin: 12px 0; }
+.detail-more-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.detail-more-tile { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
+.detail-more-tile:hover { border-color: var(--green); color: var(--text); }
+.detail-more-name { padding: 4px 7px 6px; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
