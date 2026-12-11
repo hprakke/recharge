@@ -16,6 +16,7 @@ import { initCallAlerts } from './social/callAlert.js';
 import { initLobbyPresence } from './social/invites.js';
 import { themeAllSelects } from './components/dropdown.js';
 import { initChangelog } from './changelog.js';
+import { enterMotion } from './navMotion.js';
 
 const routes: PageRegistry = {
   home: homePage,
@@ -33,6 +34,7 @@ const router = new Router({
   routes,
   notFound: notFoundPage,
   onRoute: (route) => setActive(route.sidebar),
+  enter: enterMotion,
 });
 themeAllSelects();
 bindRouter(router);

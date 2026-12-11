@@ -61,7 +61,7 @@ export function appearanceSection(): Section {
     panel(
       { title: 'Appearance', icon: 'image' },
       row('Collapse sidebar', 'Show only icons in the sidebar. It also collapses by itself in narrow windows.', toggle),
-      row('Animated navigation', 'Pages ease in as you move between them. Respects your system’s reduced-motion setting.', navAnim),
+      row('Animated navigation', 'Pages slide in from the direction you move through the sidebar; tabs and panels fade. Respects your system’s reduced-motion setting.', navAnim),
       row('Icons-only navigation', 'Menus, tabs and buttons with an icon show only the icon; hover for the name. For players who don’t read English.', glyphNav),
       row('Theme', 'Automatic follows Recharge events, like Halloween.', h('div', { className: 'settings-row-wrap' }, eventNote, choice))
     ),

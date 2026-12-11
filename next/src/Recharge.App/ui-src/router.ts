@@ -283,6 +283,8 @@ export interface RouterOptions {
   routes: PageRegistry;
   notFound: PageModule;
   onRoute?: (route: ParsedRoute) => void;
+  /** Entry animation name for the new page (set as data-enter on the page view), or 'none'. */
+  enter?: (from: ParsedRoute | null, to: ParsedRoute) => string;
 }
 
 export class Router {
@@ -290,6 +292,7 @@ export class Router {
   private routes: PageRegistry;
   private notFoundPage: PageModule;
   private onRoute?: (route: ParsedRoute) => void;
+  private enter?: (from: ParsedRoute | null, to: ParsedRoute) => string;
   private store: RouteStateStore;
   private current: { key: string; route: ParsedRoute; page: PageModule } | null = null;
   private previousHash = '';
@@ -302,6 +305,7 @@ export class Router {
     this.routes = options.routes;
     this.notFoundPage = options.notFound;
     this.onRoute = options.onRoute;
+    this.enter = options.enter;
     this.store = createStateStore();
 
     this.onHashChange = this.onHashChange.bind(this);
@@ -386,6 +390,7 @@ export class Router {
     const token = ++this.token;
     perfRouteStart(route.hash);
 
+    const from = this.current ? this.current.route : null;
     this.saveCurrent();
     if (this.current) {
       try {
@@ -400,6 +405,13 @@ export class Router {
     const page = this.routes[route.page] || this.notFoundPage;
     const element = document.createElement('section');
     element.className = 'page-view';
+    const motion = this.enter ? this.enter(from, route) : 'none';
+    if (motion && motion !== 'none') {
+      element.dataset.enter = motion;
+      element.addEventListener('animationend', (event) => {
+        if (event.target === element) delete element.dataset.enter;
+      });
+    }
     this.outlet.replaceChildren(element);
 
     try {

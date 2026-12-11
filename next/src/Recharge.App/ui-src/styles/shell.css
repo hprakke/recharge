@@ -253,14 +253,37 @@ kbd {
   min-height: 100%;
 }
 
-/* Animated menu navigation (Appearance > Animated navigation; on by default). */
-.nav-anim .page-view {
-  animation: page-in 190ms cubic-bezier(.22, .61, .36, 1);
+/* Animated menu navigation (Appearance > Animated navigation; on by default). The router sets data-enter from
+   navMotion.ts: up/down follow the sidebar order, fade for tabs and side panels (a transform would move their fixed
+   layers), nothing on first load or in the Amplifier. */
+.nav-anim .page-view[data-enter="up"] { animation: page-in-up 200ms cubic-bezier(.22, .61, .36, 1); }
+.nav-anim .page-view[data-enter="down"] { animation: page-in-down 200ms cubic-bezier(.22, .61, .36, 1); }
+.nav-anim .page-view[data-enter="fade"] { animation: page-in-fade 140ms ease-out; }
+
+@keyframes page-in-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
 }
 
-@keyframes page-in {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+@keyframes page-in-down {
+  from { opacity: 0; transform: translateY(-14px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes page-in-fade {
+  from { opacity: 0; }
+}
+
+/* The active marker grows in and the icon gives a small nudge. */
+.nav-anim .nav-item.is-active::before { animation: nav-mark-in 220ms cubic-bezier(.22, .61, .36, 1); }
+.nav-anim .nav-item.is-active svg { animation: nav-icon-in 260ms cubic-bezier(.22, .61, .36, 1); }
+
+@keyframes nav-mark-in {
+  from { transform: scaleY(0); opacity: 0; }
+}
+
+@keyframes nav-icon-in {
+  40% { transform: scale(1.18); }
 }
 
 .mount-error {
@@ -270,7 +293,7 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nav-anim .page-view, .page-view { animation: none; }
+  .nav-anim .page-view, .page-view, .nav-anim .nav-item.is-active::before, .nav-anim .nav-item.is-active svg { animation: none; }
   #sidebar { transition: none; }
 }
 
