@@ -316,3 +316,16 @@ kbd {
 .glyph-nav .nav-item {
   justify-content: center;
 }
+
+/* Display preferences (settings/display.ts). Accents step aside while an event theme runs. */
+:root[data-accent="blue"]:not([data-theme="halloween"]):not([data-theme="christmas"]) { --green: #4aa8ff; --green-dim: rgba(74, 168, 255, .6); }
+:root[data-accent="magenta"]:not([data-theme="halloween"]):not([data-theme="christmas"]) { --green: #dc72ec; --green-dim: rgba(220, 114, 236, .6); --magenta: #41f88d; --magenta-dim: rgba(65, 248, 141, .6); }
+:root[data-accent="orange"]:not([data-theme="halloween"]):not([data-theme="christmas"]) { --green: #ff9f43; --green-dim: rgba(255, 159, 67, .6); }
+:root[data-accent="yellow"]:not([data-theme="halloween"]):not([data-theme="christmas"]) { --green: #ffd166; --green-dim: rgba(255, 209, 102, .6); }
+:root[data-contrast="high"] { --text-dim: rgba(249, 255, 228, .85); --line: rgba(249, 255, 228, .34); --line-hi: rgba(249, 255, 228, .7); --border: var(--line); --surface-1: rgba(10, 10, 10, .96); }
+:root[data-font="system"] body { font-family: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; font-size: 15px; }
+
+.accent-choice { display: flex; gap: 8px; }
+.accent-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); background: var(--swatch); cursor: pointer; padding: 0; }
+.accent-swatch:hover { border-color: var(--line-hi); }
+.accent-swatch[aria-checked="true"] { border-color: var(--text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--swatch) 40%, transparent); }

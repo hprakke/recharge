@@ -2,6 +2,7 @@ import { getSettings } from './api.js';
 import { applyAll, applyTheme, startEventWatch } from './theme.js';
 import { applyNavAnim } from './navAnim.js';
 import { applyGlyphNav } from './glyphNav.js';
+import { applyDisplay } from './display.js';
 import { setSidebarCollapsed } from '../shell.js';
 
 /** Applies the saved theme, background and sidebar choice when the app starts. A missing bridge (plain browser) is fine. */
@@ -9,6 +10,7 @@ export async function bootSettings(): Promise<void> {
   applyTheme('auto');
   applyNavAnim();
   applyGlyphNav();
+  applyDisplay();
   startEventWatch();
   try {
     const settings = await getSettings();

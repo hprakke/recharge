@@ -9,6 +9,8 @@ import { navAnimEnabled, setNavAnim } from './navAnim.js';
 import { glyphNavEnabled, setGlyphNav } from './glyphNav.js';
 import { panel, row, setSwitch, switchControl, type Section } from './ui.js';
 import { backgroundSection } from './appearanceBackground.js';
+import { selectControl } from '../components/select.js';
+import { ACCENTS, SCALES, START_PAGES, displayPrefs, saveDisplay, type FontChoice, type StartPage } from './display.js';
 
 export function appearanceSection(): Section {
   const toggle = switchControl('Collapse the sidebar', isSidebarCollapsed(), (next) => setSidebarCollapsed(next));
@@ -55,6 +57,24 @@ export function appearanceSection(): Section {
   }
   void getSettings().then((s) => paintTheme(s.theme), () => paintTheme('auto'));
 
+  // Accent, scale, contrast, font and start page (settings/display.ts), kept on this device.
+  const prefs = displayPrefs();
+  const accents = h('div', { className: 'accent-choice', attrs: { role: 'radiogroup', 'aria-label': 'Accent colour' } });
+  const paintAccents = (value: string): void => {
+    for (const swatch of Array.from(accents.children) as HTMLElement[]) swatch.setAttribute('aria-checked', swatch.dataset.value === value ? 'true' : 'false');
+  };
+  for (const accent of ACCENTS) {
+    const swatch = h('button', { className: 'accent-swatch', title: accent.label, attrs: { type: 'button', role: 'radio', 'aria-label': accent.label }, dataset: { value: accent.value } });
+    swatch.style.setProperty('--swatch', accent.color);
+    swatch.addEventListener('click', () => { saveDisplay({ accent: accent.value }); paintAccents(accent.value); });
+    accents.appendChild(swatch);
+  }
+  paintAccents(prefs.accent);
+  const scale = selectControl(SCALES.map((v) => ({ value: String(v), label: v + ' %' })), { label: 'Scale', value: String(prefs.scale), onChange: (v) => { saveDisplay({ scale: Number(v) }); } });
+  const contrast = switchControl('High contrast', prefs.contrast, (next) => { saveDisplay({ contrast: next }); setSwitch(contrast, next); });
+  const font = selectControl([{ value: 'pixel', label: 'Pixel (VT323)' }, { value: 'system', label: 'System' }], { label: 'Font', value: prefs.font, onChange: (v) => { saveDisplay({ font: v as FontChoice }); } });
+  const start = selectControl(START_PAGES.map((p) => ({ value: p.value, label: p.label })), { label: 'Start page', value: prefs.start, onChange: (v) => { saveDisplay({ start: v as StartPage }); } });
+
   const background = backgroundSection();
   const node = h('div', { className: 'appearance-stack' });
   node.append(
@@ -63,7 +83,12 @@ export function appearanceSection(): Section {
       row('Collapse sidebar', 'Show only icons in the sidebar. It also collapses by itself in narrow windows.', toggle),
       row('Animated navigation', 'Pages slide in from the direction you move through the sidebar; tabs and panels fade. Respects your system’s reduced-motion setting.', navAnim),
       row('Icons-only navigation', 'Menus, tabs and buttons with an icon show only the icon; hover for the name. For players who don’t read English.', glyphNav),
-      row('Theme', 'Automatic follows Recharge events, like Halloween.', h('div', { className: 'settings-row-wrap' }, eventNote, choice))
+      row('Theme', 'Automatic follows Recharge events, like Halloween.', h('div', { className: 'settings-row-wrap' }, eventNote, choice)),
+      row('Accent colour', 'Buttons, highlights and links. Event themes keep their own colours while they run.', accents),
+      row('Interface scale', 'Makes everything bigger or smaller.', scale),
+      row('High contrast', 'Brighter secondary text and stronger outlines.', contrast),
+      row('Font', 'The pixel font, or your system font for easier reading.', font),
+      row('Start page', 'The page Recharge opens on.', start)
     ),
     ...background.nodes
   );

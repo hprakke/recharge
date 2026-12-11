@@ -1,0 +1,131 @@
+# Overnight 100 — features, modes and polish
+
+Self-directed list (user asleep, "keep adding features"). Rules: local only, no pushes, no live hub writes, no game
+runs. Every item gets a unit test or a local app check. Status: `[ ]` todo, `[x]` done (commit), `[=]` already
+existed, `[-]` dropped (reason).
+
+## Amplifier editor (A)
+- [ ] A1. Autosave drafts every 30 s to local storage, with a "Recover unsaved map?" prompt after a crash
+- [ ] A2. Minimap overlay (toggle M) showing the whole map and the camera box; click to jump
+- [ ] A3. Keyboard shortcut sheet (`?`) listing every editor key
+- [ ] A4. Copy / cut / paste a selection between maps (Ctrl+C/X/V, app clipboard)
+- [ ] A5. Export the current view or whole map as PNG
+- [ ] A6. Map statistics panel: tiles, spikes, triggers, movers, estimated size
+- [ ] A7. Map validation: warnings for no spawn, no finish, unreachable triggers, overlapping movers
+- [ ] A8. Recent maps list on the editor start screen
+- [ ] A9. Grid toggle and grid opacity setting
+- [ ] A10. Zoom presets (fit map, 100 %, 200 %) and zoom readout
+- [ ] A11. Cursor tile coordinate readout in the status bar
+- [ ] A12. Layer visibility toggles (tiles / deco / triggers / movers)
+- [ ] A13. Duplicate-in-place for selections (Ctrl+D)
+- [ ] A14. Undo history list (click to jump back)
+- [ ] A15. Map templates for new maps (empty, flat floor, boxed room)
+- [ ] A16. Co-edit: chat line inside a co-editing room
+- [ ] A17. Co-edit: follow a peer's camera
+- [ ] A18. Co-edit: room code copy button and QR-free join link
+
+## Library (L)
+- [ ] L1. Favourites (star an item; Favourites chip)
+- [ ] L2. Recently viewed strip at the top of the Library
+- [ ] L3. Grid density toggle (compact / comfortable)
+- [ ] L4. List view (rows instead of cards)
+- [ ] L5. Sort by author
+- [ ] L6. Author filter (click an author name to filter)
+- [ ] L7. "Update all" button when updates are available
+- [ ] L8. Disk usage of installed items in the summary
+- [ ] L9. Uninstall several items at once from the queue
+- [ ] L10. Keyboard grid navigation (arrows + Enter to open)
+- [ ] L11. Remember sort per tab
+- [ ] L12. Random pick button ("Surprise me") for maps
+- [ ] L13. Tag chips from item descriptions (#tag) as filters
+- [ ] L14. Item detail: copy share link
+- [ ] L15. Item detail: "More by this author" row
+
+## Home (H)
+- [ ] H1. Greeting by time of day with the username
+- [ ] H2. Play streak / last played map card
+- [ ] H3. "Continue editing" card for the last Amplifier map
+- [ ] H4. Friends online card
+- [ ] H5. Tip of the day (rotating tips about Recharge features)
+- [ ] H6. Hub stats line (maps / mods / skins counts)
+- [ ] H7. Dismissible home cards (remembered)
+- [ ] H8. Quick actions row (New map, Upload, Open game folder)
+
+## Community / social (S)
+- [ ] S1. Message search inside a conversation
+- [ ] S2. Pinned messages per channel (server side + UI)
+- [ ] S3. Message reactions summary tooltip (who reacted)
+- [ ] S4. Slow mode per channel (moderator setting, server enforced)
+- [ ] S5. Word filter per server (moderator list, server enforced)
+- [ ] S6. Member list grouping by role
+- [ ] S7. Typing indicator text for several typers ("A and B are typing")
+- [ ] S8. Draft per conversation kept when switching
+- [ ] S9. Jump to first unread message
+- [ ] S10. Mark all conversations read
+- [ ] S11. Relative timestamps with full date on hover
+- [ ] S12. Mute a conversation (no alerts)
+- [ ] S13. Server invite expiry choices
+- [ ] S14. Forum: sort threads by newest / most replies / last activity
+- [ ] S15. Forum: draft saving for new threads
+- [ ] S16. Friends: sort and filter by online
+- [ ] S17. Players list: search by name
+- [ ] S18. Server audit: moderation log filter by action
+- [ ] S19. Message edit history ("edited" tooltip with time)
+- [ ] S20. Announcement channel type (only moderators post)
+
+## Profiles (P)
+- [ ] P1. More frame patterns (zigzag, dotted, double)
+- [ ] P2. Name gradient direction option (horizontal / diagonal / vertical)
+- [ ] P3. Profile badges for roles (moderator, map maker with N maps)
+- [ ] P4. Profile "About" field length counter
+- [ ] P5. Random look button in the profile editor
+- [ ] P6. Profile look presets (save / load your own looks locally)
+- [ ] P7. Banner colour picker preview swatches
+- [ ] P8. Share profile link button
+
+## Settings / shell (G)
+- [x] G1. Accent colour choice (green / blue / magenta / orange)
+- [x] G2. UI scale setting (90–125 %)
+- [ ] G3. Command palette (Ctrl+K: jump to any page / action)
+- [ ] G4. Settings search
+- [ ] G5. Export / import app settings to a file
+- [ ] G6. Reset a settings section to defaults
+- [ ] G7. Compact sidebar labels option
+- [ ] G8. Toast history (bell shows recent toasts)
+- [x] G9. High-contrast mode
+- [x] G10. Font choice (pixel / system)
+- [x] G11. Startup page choice (Home / Library / Amplifier / Community)
+- [ ] G12. Keyboard shortcut list page in Settings
+
+## DOTnet modes and net logic (D) — game-independent logic + tests only, in-game check pending the user
+- [ ] D1. King of the Hill scoring rules (Recharge.Net)
+- [ ] D2. Race mode: checkpoint order and split times
+- [ ] D3. Ranked: placement matches (first 5 games weigh double)
+- [ ] D4. Ranked: season reset rule (soft reset toward the middle)
+- [ ] D5. Ranked: rank decay after inactivity
+- [ ] D6. Lobby: map vote tally with tie-break
+- [ ] D7. Lobby: team balancer by rating
+- [ ] D8. Spectator queue order
+- [ ] D9. Infection mode rules (tag variant: tagged players stay tagged)
+- [ ] D10. Match summary model (MVP, longest streak)
+
+## Social server (V)
+- [ ] V1. Rate-limit friendly error messages with retry-after
+- [ ] V2. Server icon letters fallback (two initials)
+- [ ] V3. Channel topic field
+- [ ] V4. Server member count in the server list
+- [ ] V5. Health endpoint with uptime and counts
+- [ ] V6. Data compaction for jsonl stores on start
+- [ ] V7. Moderation: bulk delete last N messages of a user
+- [ ] V8. Moderation: warn action (logged, shown to the user)
+- [ ] V9. Invite usage count limits
+
+## In-game (I) — added on request; code + build + stage + repair, game run waits for the user
+- [ ] I1. In-game toast when a friend comes online (Recharge.Module.Net)
+- [ ] I2. Speedrun timer overlay toggle with split per map (Loader UI)
+- [ ] I3. Ranked: rank badge next to names in the lobby panel
+- [ ] I4. Battle Royale: shrinking zone warning text and countdown
+- [ ] I5. Practice mode: save/load position hotkeys (F5/F9) when not in multiplayer
+- [ ] I6. Lobby panel: ping column
+- [ ] I7. Map-end results screen for multiplayer races
+- [ ] I8. FPS / ping corner readout toggle

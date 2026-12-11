@@ -17,6 +17,7 @@ import { initLobbyPresence } from './social/invites.js';
 import { themeAllSelects } from './components/dropdown.js';
 import { initChangelog } from './changelog.js';
 import { enterMotion } from './navMotion.js';
+import { rememberRoute, startHash } from './settings/display.js';
 
 const routes: PageRegistry = {
   home: homePage,
@@ -33,12 +34,14 @@ const router = new Router({
   outlet,
   routes,
   notFound: notFoundPage,
-  onRoute: (route) => setActive(route.sidebar),
+  onRoute: (route) => { setActive(route.sidebar); rememberRoute(route.hash); },
   enter: enterMotion,
 });
 themeAllSelects();
 bindRouter(router);
 initShell({ onSearch: (query) => router.filter(query) });
+// Settings > Appearance > Start page decides where a fresh start opens.
+if (!window.location.hash) window.history.replaceState(null, '', startHash());
 // The popup waits for the first page to mount, then does its bridge calls in the background.
 void router.start().then(
   () => { void initChangelog(); },
