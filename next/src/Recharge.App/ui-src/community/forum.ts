@@ -180,7 +180,7 @@ export function bookmarksList(): View {
     if (b.category) badges.appendChild(categoryBadge(b.category));
     main.appendChild(badges);
     main.appendChild(h('div', { className: 'thread-title', text: b.title || 'Thread #' + b.id, title: b.title }));
-    main.appendChild(h('div', { className: 'thread-meta dim', text: (b.author ? 'by ' + b.author : '') + (b.author && b.saved ? ' Â· ' : '') + (b.saved ? 'saved ' + relativeTime(new Date(b.saved).toISOString()) : '') }));
+    main.appendChild(h('div', { className: 'thread-meta dim', text: (b.author ? 'by ' + b.author : '') + (b.author && b.saved ? ' · ' : '') + (b.saved ? 'saved ' + relativeTime(new Date(b.saved).toISOString()) : '') }));
     item.appendChild(main);
     item.appendChild(button('Remove', { kind: 'ghost', onClick: () => { removeBookmark(b.id); toast('Bookmark removed.', 'success'); paint(); } }));
     return item;
