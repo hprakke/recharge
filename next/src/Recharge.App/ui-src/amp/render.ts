@@ -20,13 +20,14 @@ const COLORS = {
 
 const chunkOf = (x: number): number => Math.floor(x / CHUNK);
 
-/** Draw the (non-live) content of cell (x, y) of every visible layer, bottom layer first. Shared by the chunk cache and the thumbnail renderer. */
-export function drawCell(env: DrawEnv, map: AmpMap, x: number, y: number, sx: number, sy: number, size: number): void {
+/** Draw the (non-live) content of cell (x, y) of every visible layer, bottom layer first. Shared by the chunk cache and the thumbnail renderer.
+ *  `hidden`: content layers (plain ids, e.g. "blocks") not to draw (A12). */
+export function drawCell(env: DrawEnv, map: AmpMap, x: number, y: number, sx: number, sy: number, size: number, hidden?: ReadonlySet<string>): void {
   const key = cellKey(x, y);
   for (const layer of map.layerDefs) {
     if (!layer.visible) continue;
     for (const c of CONTENT) {
-      if (c.layer === COURSE || c.live) continue;
+      if (c.layer === COURSE || c.live || hidden?.has(c.layer)) continue;
       const dl = dataLayer(c.layer, layer.id);
       const v = map.get(dl, key);
       if (v !== undefined) c.draw(env, map, x, y, v, sx, sy, size, dl);
@@ -35,10 +36,10 @@ export function drawCell(env: DrawEnv, map: AmpMap, x: number, y: number, sx: nu
 }
 
 /** Whether a cell has anything the cell picture draws. */
-function hasCellContent(map: AmpMap, key: string): boolean {
+function hasCellContent(map: AmpMap, key: string, hidden?: ReadonlySet<string>): boolean {
   for (const layer of map.layerDefs) {
     if (!layer.visible) continue;
-    for (const c of CONTENT) if (c.layer !== COURSE && !c.live && map.has(dataLayer(c.layer, layer.id), key)) return true;
+    for (const c of CONTENT) if (c.layer !== COURSE && !c.live && !hidden?.has(c.layer) && map.has(dataLayer(c.layer, layer.id), key)) return true;
   }
   return false;
 }
@@ -74,6 +75,8 @@ export class ChunkCache {
   private atlas: Atlas;
   private map: AmpMap;
   drawn = 0;
+  /** A12: content layers not drawn (set through setHidden, which drops the pictures). */
+  private hidden: ReadonlySet<string> = new Set();
 
   constructor(map: AmpMap, atlas: Atlas) {
     this.map = map;
@@ -83,6 +86,7 @@ export class ChunkCache {
   setMap(map: AmpMap): void { this.map = map; this.chunks.clear(); }
   setAtlas(atlas: Atlas): void { this.atlas = atlas; this.chunks.clear(); }
   clear(): void { this.chunks.clear(); }
+  setHidden(hidden: ReadonlySet<string>): void { this.hidden = hidden; this.chunks.clear(); }
 
   /** A cell changed: its picture and its neighbours' are stale. */
   invalidate(x: number, y: number, r = 2): void {
@@ -93,7 +97,7 @@ export class ChunkCache {
     const x0 = cx * CHUNK, y0 = cy * CHUNK;
     let any = false;
     for (let y = y0; y < y0 + CHUNK && !any; y++) for (let x = x0; x < x0 + CHUNK; x++) {
-      if (hasCellContent(this.map, cellKey(x, y))) { any = true; break; }
+      if (hasCellContent(this.map, cellKey(x, y), this.hidden)) { any = true; break; }
     }
     if (!any) return null;
     const cv = document.createElement('canvas');
@@ -101,7 +105,7 @@ export class ChunkCache {
     const ctx = cv.getContext('2d') as CanvasRenderingContext2D;
     ctx.imageSmoothingEnabled = false;
     const env: DrawEnv = { ctx, atlas: this.atlas };
-    for (let y = y0; y < y0 + CHUNK; y++) for (let x = x0; x < x0 + CHUNK; x++) drawCell(env, this.map, x, y, (x - x0) * CELL, (CHUNK - 1 - (y - y0)) * CELL, CELL);
+    for (let y = y0; y < y0 + CHUNK; y++) for (let x = x0; x < x0 + CHUNK; x++) drawCell(env, this.map, x, y, (x - x0) * CELL, (CHUNK - 1 - (y - y0)) * CELL, CELL, this.hidden);
     this.drawn++;
     return cv;
   }
@@ -135,10 +139,13 @@ export function drawBackground(ctx: CanvasRenderingContext2D, cam: Camera, backd
   if (backdrop !== 'none') drawBackdrop(ctx, backdrop, cam.x, cam.y, cam.zoom, cam.width, cam.height, parallax);
 }
 
-export function drawGrid(ctx: CanvasRenderingContext2D, cam: Camera): void {
+/** The cell grid; `alpha` (A9) fades it (0 draws nothing). */
+export function drawGrid(ctx: CanvasRenderingContext2D, cam: Camera, alpha = 1): void {
   const px = CELL * cam.zoom;
-  if (px < 6) return;
+  if (px < 6 || alpha <= 0) return;
   const v = cam.visible();
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, alpha);
   ctx.lineWidth = 1;
   for (let x = v.x0; x <= v.x1; x++) {
     ctx.strokeStyle = x === 0 ? COLORS.axis : x % 8 === 0 ? COLORS.major : COLORS.grid;
@@ -150,6 +157,7 @@ export function drawGrid(ctx: CanvasRenderingContext2D, cam: Camera): void {
     const sy = Math.round(cam.toScreen(0, y * CELL)[1]) + 0.5;
     ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(cam.width, sy); ctx.stroke();
   }
+  ctx.restore();
 }
 
 export { drawCourse } from './course-view.js';

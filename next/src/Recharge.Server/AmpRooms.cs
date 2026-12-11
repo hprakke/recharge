@@ -188,6 +188,18 @@ namespace Recharge.Server
                 _rooms.Remove(code);
         }
 
+        public const int MaxChatChars = 300;
+
+        /// <summary>A16: a chat line made safe to relay: control characters become spaces, trimmed, at most MaxChatChars.</summary>
+        public static string CleanChat(string? text)
+        {
+            if (text is null) return "";
+            var chars = text.Select(c => char.IsControl(c) ? ' ' : c).ToArray();
+            string clean = new string(chars).Trim();
+            if (clean.Length > MaxChatChars) clean = clean.Substring(0, MaxChatChars).TrimEnd();
+            return clean;
+        }
+
         private static string Trim(string? s, int max)
         {
             s = (s ?? "").Trim();

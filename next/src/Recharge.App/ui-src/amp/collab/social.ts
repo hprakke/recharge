@@ -10,7 +10,7 @@ import type { AmpMap } from '../core/map.js';
 import { contentLayerOf } from '../core/layers.js';
 import { CONTENT } from '../content/index.js';
 import { fromMapJson, toMapJson } from '../model.js';
-import { CollabSession, type Frame } from './session.js';
+import { CollabSession, type ChatLine, type Frame, type PeerView } from './session.js';
 
 export interface RoomHost {
   /** The map being edited (it changes when a joiner loads the snapshot). */
@@ -19,6 +19,8 @@ export interface RoomHost {
   /** Something about the room changed: roster, cursors, remote edits. */
   changed(): void;
   closed(reason: string): void;
+  /** A16: a chat line arrived from someone else. */
+  chat?(): void;
 }
 
 const FLUSH_MS = 300;
@@ -53,6 +55,7 @@ export class LiveRoom {
       onChange: () => this.onRoster(),
       onSnapshot: () => { if (!this.isHost && this.loading) void this.loadSnapshot(); },
       onClosed: () => this.end('The host closed the editing room.'),
+      onChat: () => this.host.chat?.(),
     });
   }
 
@@ -142,8 +145,11 @@ export class LiveRoom {
     }
   }
 
-  /** The editor's own pointer, in level units. */
-  pointer(x: number, y: number): void { this.session.cursor(x, y); }
+  /** The editor's pointer and view; false when throttled (not sent). */
+  pointer(x: number, y: number, view?: PeerView): boolean { return this.session.cursor(x, y, view); }
+
+  /** A16: say something to the room. */
+  say(text: string): ChatLine | null { return this.session.say(text); }
 
   private end(reason: string): void {
     if (this.disposed) return;

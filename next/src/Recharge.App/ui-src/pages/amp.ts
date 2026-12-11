@@ -17,7 +17,14 @@ import { clearPreviewCache } from '../amp/preview.js';
 import type { PageModule } from '../router.js';
 import { currentUser } from '../account/session.js';
 import { LiveRoom } from '../amp/collab/social.js';
-import { peerColor as peerColorOf } from '../amp/collab/session.js';
+import { joinLink, parseRoomCode, peerColor as peerColorOf } from '../amp/collab/session.js';
+import { AUTOSAVE_MS, agoText, clearDraft, readDraft, writeDraft, type DraftStore } from '../amp/core/autosave.js';
+import { readPrefs, readRecent, rememberRecent, forgetRecent, writePrefs } from '../amp/core/prefs.js';
+import { CLIP_MAX_CHARS, CLIP_STORE_KEY, parseClip, serializeClip, type Clip } from '../amp/clipboard.js';
+import { exportFileName, exportSize } from '../amp/core/minimap.js';
+import { mapBounds } from '../amp/model.js';
+import { renderPreviewCanvas } from '../amp/preview.js';
+import { chatBox, historyPanel, minimap, openShortcutSheet, startScreen, statsPanel, viewPanel } from '../amp/ui/extras.js';
 
 // The Amplifier is beta-only for now: on the stable channel it shows a "coming soon" dialog instead of opening.
 // Fails open (editor shown) if the channel can't be read, so beta is never blocked by a transient error.
@@ -34,6 +41,34 @@ interface LoadResult { id: string; map: string; assets?: Record<string, string> 
 interface SaveResult { id: string }
 
 let teardown: (() => void) | null = null;
+
+/** Local storage, or a throwaway one when it is unavailable (so the editor still runs). */
+function storage(): DraftStore {
+  try { if (window.localStorage) return window.localStorage; } catch { /* blocked */ }
+  const mem = new Map<string, string>();
+  return { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, v); }, removeItem: (k) => { mem.delete(k); } };
+}
+
+/** A4: the app-wide clipboard (kept across maps; also in local storage so it survives a restart). */
+let appClip: Clip | null = null;
+function readClip(store: DraftStore): Clip | null {
+  if (appClip) return appClip;
+  try { appClip = parseClip(store.getItem(CLIP_STORE_KEY)); } catch { appClip = null; }
+  return appClip;
+}
+function writeClip(store: DraftStore, clip: Clip): void {
+  appClip = clip;
+  const text = serializeClip(clip);
+  try { if (text.length <= CLIP_MAX_CHARS) store.setItem(CLIP_STORE_KEY, text); else store.removeItem(CLIP_STORE_KEY); } catch { /* memory only */ }
+}
+
+/** A5: save a canvas as a PNG file through a download link. */
+function downloadCanvas(cv: HTMLCanvasElement, name: string): void {
+  const a = h('a', { attrs: { href: cv.toDataURL('image/png'), download: name } });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
 
 /** A social server without co-editing rooms answers 404: say that plainly instead of "Not found". */
 function coEditError(error: unknown): string {
@@ -76,6 +111,11 @@ export const ampPage: PageModule = {
     }
     let mapId = opened.id;
     let dirty = false;
+    const store = storage();
+    // A1: the draft key this session writes under (the folder once saved, 'new' before)
+    const routeId = route.params.id;
+    const special = routeId === 'demo' || routeId === 'demo-play';
+    if (mapId) rememberRecent(store, { id: mapId, name: opened.map.name, at: Date.now() });
 
     const atlas = await loadAtlas();
     const canvas = h('canvas', { className: 'amp-canvas' });
@@ -90,10 +130,14 @@ export const ampPage: PageModule = {
     const backButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button' } }, h('span', { text: 'Back' }));
     const loadButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button', title: 'Open a saved map' } }, h('span', { text: 'Load map' }));
     const coButton = h('button', { className: 'btn btn-ghost amp-co-btn', attrs: { type: 'button', title: 'Edit this map live with friends' } }, h('span', { text: 'Co-edit' }));
+    const exportButton = h('button', { className: 'btn btn-ghost', attrs: { type: 'button', title: 'Save a picture of the view or the whole map (PNG)' } }, h('span', { text: 'Export PNG' }));
+    const keysButton = h('button', { className: 'btn btn-ghost amp-keys-btn', attrs: { type: 'button', title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts' } }, h('span', { text: '?' }));
     const roomChip = h('div', { className: 'amp-room', hidden: true });
 
     const editor = new AmpEditor(canvas, opened.map, atlas);
-    const markDirty = (): void => { dirty = true; status.textContent = 'Unsaved changes'; };
+    // (the stats panel recounts after map edits only, not on every hover)
+    let onEdited = (): void => {};
+    const markDirty = (): void => { dirty = true; status.textContent = 'Unsaved changes'; onEdited(); };
     const tools = toolPalette(editor);
     const picker = brushPicker(editor, atlas);
     const rules = rulesPanel(editor, markDirty);
@@ -101,18 +145,30 @@ export const ampPage: PageModule = {
     const backdrop = backgroundPanel(editor);
     const props = propertiesPanel(editor);
     const bar = statusBar(editor);
+    const prefs = readPrefs(store);
+    const mini = minimap(editor);
+    mini.toggle(prefs.minimap);
+    const view = viewPanel(editor, prefs, (p) => writePrefs(store, p), mini);
+    const stats = statsPanel(editor);
+    const hist = historyPanel(editor);
+    onEdited = () => stats.refresh();
+    stats.refresh();
     const refresh = (): void => {
       tools.refresh(); picker.refresh(); rules.refresh(); layers.refresh(); backdrop.refresh(); props.refresh(); bar.refresh();
+      view.refresh(); hist.refresh(); mini.refresh();
       undoButton.disabled = !editor.history.canUndo;
       redoButton.disabled = !editor.history.canRedo;
     };
     editor.onChange = markDirty;
     editor.onState = refresh;
+    editor.onDraw = () => mini.refresh();
 
     const side = h('div', { className: 'amp-side' }, picker.el);
-    const inspector = h('div', { className: 'amp-inspector' }, props.el, layers.el, backdrop.el, rules.el);
-    const top = h('div', { className: 'amp-bar' }, backButton, nameInput, undoButton, redoButton, fitButton, h('span', { className: 'amp-spacer' }), roomChip, status, coButton, loadButton, testButton, uploadButton, saveButton);
-    const body = h('div', { className: 'amp-body' }, tools.el, canvas, inspector, side);
+    const inspector = h('div', { className: 'amp-inspector' }, props.el, layers.el, view.el, backdrop.el, rules.el, stats.el, hist.el);
+    const top = h('div', { className: 'amp-bar' }, backButton, nameInput, undoButton, redoButton, fitButton, h('span', { className: 'amp-spacer' }), roomChip, status, coButton, loadButton, exportButton, testButton, uploadButton, saveButton, keysButton);
+    const chat = chatBox((text) => { if (live?.say(text)) chat.paint(live.session.chat); });
+    const stage = h('div', { className: 'amp-stage' }, canvas, mini.el, chat.el);
+    const body = h('div', { className: 'amp-body' }, tools.el, stage, inspector, side);
     const root = h('div', { className: 'amp-root' }, top, body, bar.el);
     document.body.appendChild(root);
     document.body.classList.add('amp-open');
@@ -138,7 +194,10 @@ export const ampPage: PageModule = {
         const result = await call<SaveResult>('amp.save', { ...(mapId ? { id: mapId } : {}), name, map: JSON.stringify(toMapJson(editor.map)), ...(assets.length ? { assets } : {}) });
         for (const i of editor.map.images) i.dirty = false;
         if (!mapId) window.history.replaceState(null, '', '#/amp/' + encodeURIComponent(result.id));
+        clearDraft(store, mapId);
         mapId = result.id;
+        clearDraft(store, mapId);
+        rememberRecent(store, { id: mapId, name, at: Date.now() });
         clearPreviewCache();
         dirty = false;
         status.textContent = 'Saved as ' + result.id;
@@ -228,8 +287,55 @@ export const ampPage: PageModule = {
         window.setTimeout(() => { confirming = false; const s = backButton.querySelector('span'); if (s) s.textContent = 'Back'; }, 4000);
         return;
       }
+      // leaving on purpose: a draft is not a crash to recover from
+      dirty = false;
+      clearDraft(store, mapId);
       go('#/library?kind=maps');
     });
+
+    // ---- A1: autosave drafts and recovery ----
+    const writeNow = (): void => {
+      if (!dirty || special) return;
+      try { writeDraft(store, { mapId: mapId ?? '', name: editor.map.name, at: Date.now(), map: JSON.stringify(toMapJson(editor.map)) }); } catch { /* a map that will not serialize is not autosaved */ }
+    };
+    const autosaveTimer = window.setInterval(writeNow, AUTOSAVE_MS);
+    window.addEventListener('beforeunload', writeNow);
+    const draft = special ? null : readDraft(store, mapId, Date.now());
+
+    // ---- A5: export a picture ----
+    exportButton.addEventListener('click', () => {
+      const name = nameInput.value.trim() || 'map';
+      modal({
+        title: 'Export PNG',
+        body: 'Save a picture of what is on screen now, or of the whole map.',
+        actions: [
+          { label: 'Current view', kind: 'secondary', onClick: () => { downloadCanvas(editor.renderView(), exportFileName(name, 'view')); } },
+          { label: 'Whole map', kind: 'primary', onClick: () => {
+            const size = exportSize(mapBounds(editor.map));
+            const cv = size && renderPreviewCanvas(toMapJson(editor.map), atlas, size.width, size.height);
+            if (!cv) { toast('The map is empty: nothing to export.', 'error'); return; }
+            downloadCanvas(cv, exportFileName(name, 'map'));
+          } },
+        ],
+      });
+    });
+    keysButton.addEventListener('click', () => openShortcutSheet());
+
+    // ---- A4 / A13: clipboard ----
+    const pasteCell = (): { x: number; y: number } => editor.hover ?? editor.camera.cellAt(editor.camera.width / 2, editor.camera.height / 2);
+    const copy = (cut: boolean): void => {
+      const clip = editor.copySelection();
+      if (!clip) { toast('Select something to ' + (cut ? 'cut' : 'copy') + ' first (V, then click or drag a box).', 'error'); return; }
+      writeClip(store, clip);
+      if (cut) editor.deleteSelection();
+      status.textContent = (cut ? 'Cut ' : 'Copied ') + clip.items.length + (clip.items.length === 1 ? ' thing' : ' things');
+    };
+    const paste = (): void => {
+      const clip = readClip(store);
+      if (!clip) { toast('Nothing to paste: copy a selection first (Ctrl+C).', 'error'); return; }
+      const n = editor.paste(clip, pasteCell());
+      status.textContent = n ? 'Pasted ' + n + (n === 1 ? ' thing' : ' things') : 'Nothing pasted (locked layer)';
+    };
 
     const onKey = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement | null;
@@ -241,9 +347,18 @@ export const ampPage: PageModule = {
         if (k === 's') { e.preventDefault(); void save(); }
         else if (k === 'z') { e.preventDefault(); if (e.shiftKey) editor.redo(); else editor.undo(); }
         else if (k === 'y') { e.preventDefault(); editor.redo(); }
+        else if (k === 'c') { e.preventDefault(); copy(false); }
+        else if (k === 'x') { e.preventDefault(); copy(true); }
+        else if (k === 'v') { e.preventDefault(); paste(); }
+        else if (k === 'd') { e.preventDefault(); const n = editor.duplicate(); if (!n) toast('Select something to duplicate first.', 'error'); }
         return;
       }
       if (e.altKey) return;
+      if (e.key === '?') { e.preventDefault(); openShortcutSheet(); return; }
+      if (e.shiftKey && k === 'g') { prefs.grid = !prefs.grid; editor.gridOn = prefs.grid; writePrefs(store, prefs); editor.redraw(); refresh(); return; }
+      if (k === 'm') { prefs.minimap = mini.toggle(); writePrefs(store, prefs); refresh(); return; }
+      if (!playing && k === '1') { editor.setZoom(1); return; }
+      if (!playing && k === '2') { editor.setZoom(2); return; }
       if (e.key === 'Delete' || e.key === 'Backspace') { editor.deleteSelection(); return; }
       if (k === 't') { if (!playing) editor.startPlaytest(); return; }
       if (k === 'f') { if (!playing) editor.fit(); return; }
@@ -266,13 +381,77 @@ export const ampPage: PageModule = {
       editor.redraw();
     }
     refresh();
+
+    // A1 / A8 / A15: a crashed session's draft comes first; a fresh map offers templates and recent maps
+    const joinCode = typeof route.query?.join === 'string' ? parseRoomCode(String(route.query.join)) : null;
+    let startEl: HTMLElement | null = null;
+    const closeStart = (): void => { startEl?.remove(); startEl = null; };
+    const offerStart = (): void => {
+      if (mapId || special || joinCode || routeId !== 'new') return;
+      startEl = startScreen(readRecent(store), (t) => {
+        closeStart();
+        const m = t.build(nameInput.value.trim() || 'Untitled map');
+        editor.setMap(m);
+        editor.fit();
+        if (t.id !== 'empty') markDirty();
+      }, (r) => {
+        closeStart();
+        void call('amp.load', { id: r.id }).then(() => go('#/amp/' + encodeURIComponent(r.id)), () => { forgetRecent(store, r.id); toast('That map is gone; removed it from the list.', 'error'); offerStart(); });
+      }, Date.now());
+      stage.appendChild(startEl);
+    };
+    if (draft) {
+      modal({
+        title: 'Recover unsaved map?',
+        body: '"' + draft.name + '" has changes from ' + agoText(Date.now() - draft.at) + ' that were never saved (the editor closed without saving). Recover them?',
+        actions: [
+          { label: 'Discard', kind: 'secondary', onClick: () => { clearDraft(store, mapId); offerStart(); } },
+          { label: 'Recover', kind: 'primary', onClick: () => {
+            try {
+              const m = fromMapJson(JSON.parse(draft.map) as Record<string, unknown>);
+              // images already on disk keep their pictures; fresh uploads were in the draft's file names only
+              for (const img of m.images) { const had = editor.map.images.find((i) => i.name === img.name); if (had) img.url = had.url; }
+              editor.setMap(m);
+              nameInput.value = m.name;
+              editor.fit();
+              markDirty();
+              status.textContent = 'Recovered unsaved changes';
+            } catch (error) {
+              toast('Could not recover the draft: ' + describeError(error), 'error');
+            }
+          } },
+        ],
+      });
+    } else offerStart();
+
     // #29/#30: co-editing. A room on the social server; edits and cursors go live, joiners start from the host's map.
     let live: LiveRoom | null = null;
     const peerLayer = h('div', { className: 'amp-peers', attrs: { 'aria-hidden': 'true' } });
     document.body.appendChild(peerLayer);
     let peerTimer = 0;
+    /** A17: the peer whose view this editor follows, or null. */
+    let following: string | null = null;
+    let lastPointer: [number, number] | null = null;
+    let sentView = '';
+    const follow = (name: string | null): void => {
+      following = name;
+      status.textContent = name ? 'Following ' + name + ' (click their name again, or pan, to stop)' : 'Stopped following';
+      paintRoom();
+    };
     const paintPeers = (): void => {
       if (!live) { peerLayer.replaceChildren(); return; }
+      if (following) {
+        const p = live.session.peers.get(following);
+        if (!p) follow(null);
+        else if (p.view) {
+          if (Math.abs(editor.camera.x - p.view.x) > 0.5 || Math.abs(editor.camera.y - p.view.y) > 0.5 || Math.abs(editor.camera.zoom - p.view.zoom) > 0.001) {
+            editor.camera.x = p.view.x; editor.camera.y = p.view.y; editor.camera.zoom = p.view.zoom; editor.redraw(); refresh();
+          }
+        } else if (Math.abs(editor.camera.x - p.x) > 0.5 || Math.abs(editor.camera.y - p.y) > 0.5) editor.centerOn(p.x, p.y);
+      }
+      // the camera moved without the pointer (wheel, fit, follow): tell the others where this view is now
+      const v = Math.round(editor.camera.x) + ',' + Math.round(editor.camera.y) + ',' + editor.camera.zoom.toFixed(3);
+      if (v !== sentView && lastPointer && live.pointer(lastPointer[0], lastPointer[1], { x: editor.camera.x, y: editor.camera.y, zoom: editor.camera.zoom }) !== false) sentView = v;
       const r = canvas.getBoundingClientRect();
       const nodes: HTMLElement[] = [];
       for (const p of live.session.livePeers()) {
@@ -288,24 +467,34 @@ export const ampPage: PageModule = {
     const paintRoom = (): void => {
       coButton.hidden = !!live;
       roomChip.hidden = !live;
+      chat.el.hidden = !live;
+      if (!live) chat.reset();
       if (!live) { roomChip.replaceChildren(); return; }
       const room = live;
       const code = h('button', { className: 'amp-room-code', attrs: { type: 'button', title: 'Copy the room code' }, text: room.code });
       code.addEventListener('click', () => { void navigator.clipboard?.writeText(room.code).then(() => toast('Room code copied', 'success'), () => undefined); });
       const people = h('span', { className: 'amp-room-people' });
       for (const name of room.session.members) {
-        const chip = h('span', { className: 'amp-room-person', text: name, attrs: { style: '--peer:' + (name.toLowerCase() === room.session.me.toLowerCase() ? 'var(--green)' : peerColorOf(name)) } });
+        const mine = name.toLowerCase() === room.session.me.toLowerCase();
+        const chip = h(mine ? 'span' : 'button', { className: 'amp-room-person' + (following === name ? ' is-following' : ''), text: name, attrs: { style: '--peer:' + (mine ? 'var(--green)' : peerColorOf(name)), ...(mine ? {} : { type: 'button', title: following === name ? 'Stop following ' + name : 'Follow ' + name + '\'s view' }) } });
+        if (!mine) chip.addEventListener('click', () => follow(following === name ? null : name));
         people.appendChild(chip);
       }
       const leave = h('button', { className: 'btn btn-ghost', attrs: { type: 'button' }, text: room.isHost ? 'End' : 'Leave' });
-      leave.addEventListener('click', () => { void room.leave(); live = null; paintRoom(); paintPeers(); status.textContent = room.isHost ? 'Room closed' : 'Left the room'; });
-      roomChip.replaceChildren(h('span', { className: 'amp-room-label', text: room.isHost ? 'Hosting' : 'Co-editing' }), code, people, leave);
+      leave.addEventListener('click', () => { void room.leave(); live = null; following = null; paintRoom(); paintPeers(); status.textContent = room.isHost ? 'Room closed' : 'Left the room'; });
+      // A18: copy the code, or a link that opens the editor and joins
+      const copyCode = h('button', { className: 'amp-mini amp-room-copy', attrs: { type: 'button', title: 'Copy the room code' }, text: 'Copy code' });
+      copyCode.addEventListener('click', () => { void navigator.clipboard?.writeText(room.code).then(() => toast('Room code copied', 'success'), () => undefined); });
+      const copyLink = h('button', { className: 'amp-mini amp-room-copy', attrs: { type: 'button', title: 'Copy a join link (paste it in Co-edit, or open it in Recharge)' }, text: 'Copy link' });
+      copyLink.addEventListener('click', () => { void navigator.clipboard?.writeText(joinLink(room.code)).then(() => toast('Join link copied', 'success'), () => undefined); });
+      roomChip.replaceChildren(h('span', { className: 'amp-room-label', text: room.isHost ? 'Hosting' : 'Co-editing' }), code, copyCode, copyLink, people, leave);
     };
     const roomHost = {
       map: () => editor.map,
       setMap: (m: AmpMap) => { editor.setMap(m); nameInput.value = m.name; editor.fit(); },
-      changed: () => { paintRoom(); markDirty(); },
-      closed: (reason: string) => { live = null; paintRoom(); paintPeers(); toast(reason, 'error'); },
+      changed: () => { paintRoom(); markDirty(); if (live) chat.paint(live.session.chat); },
+      closed: (reason: string) => { live = null; following = null; paintRoom(); paintPeers(); toast(reason, 'error'); },
+      chat: () => { if (live) chat.paint(live.session.chat); },
     };
     const startLive = (room: LiveRoom): void => {
       live = room;
@@ -317,22 +506,27 @@ export const ampPage: PageModule = {
       if (!live) return;
       const r = canvas.getBoundingClientRect();
       const [x, y] = editor.camera.toLevel(e.clientX - r.left, e.clientY - r.top);
-      live.pointer(x, y);
+      lastPointer = [x, y];
+      live.pointer(x, y, { x: editor.camera.x, y: editor.camera.y, zoom: editor.camera.zoom });
     });
-    coButton.addEventListener('click', () => {
+    // panning or zooming yourself stops following
+    canvas.addEventListener('pointerdown', (e) => { if (following && (e.button === 1 || e.button === 2)) follow(null); });
+    canvas.addEventListener('wheel', () => { if (following) follow(null); }, { passive: true });
+    const openCoEdit = (prefill = ''): void => {
       const me = currentUser()?.username;
       if (!me) { toast('Sign in to co-edit maps.', 'error'); return; }
-      const input = h('input', { className: 'amp-room-input', attrs: { type: 'text', placeholder: 'Room code', maxlength: '10', spellcheck: 'false', 'aria-label': 'Room code' } }) as HTMLInputElement;
+      const input = h('input', { className: 'amp-room-input', attrs: { type: 'text', placeholder: 'Room code or join link', maxlength: '80', spellcheck: 'false', 'aria-label': 'Room code' } }) as HTMLInputElement;
       const body = h('div', { className: 'amp-co-dialog' },
         h('p', { text: 'Host a room for this map and give friends its code, or join a friend\'s room. Everyone edits the same map live; each person saves their own copy. Joining replaces the map open here, so save it first.' }),
         input);
+      input.value = prefill;
       modal({
         title: 'Co-edit',
         body,
         actions: [
           { label: 'Join', kind: 'secondary', onClick: () => {
-            const code = input.value.trim().toUpperCase();
-            if (!/^[A-Z2-9]{10}$/.test(code)) { toast('A room code is 10 letters and digits.', 'error'); return false; }
+            const code = parseRoomCode(input.value);
+            if (!code) { toast('A room code is 10 letters and digits (or paste a join link).', 'error'); return false; }
             void LiveRoom.join(me, code, roomHost).then((room) => { startLive(room); status.textContent = 'Joining ' + code + '…'; },
               (error) => toast(coEditError(error), 'error'));
             return undefined;
@@ -347,12 +541,20 @@ export const ampPage: PageModule = {
           } },
         ],
       });
-    });
+    };
+    coButton.addEventListener('click', () => openCoEdit());
+    // A18: a join link (#/amp/new?join=CODE) opens the Co-edit dialog with the code filled in
+    if (joinCode) openCoEdit(joinCode);
 
     // handles for tests and headless snapshots
     (window as unknown as { __amp?: unknown }).__amp = { editor, save, refresh, testInGame };
 
     teardown = () => {
+      // an editor closed with unsaved work keeps a fresh draft (recovered on the next open)
+      writeNow();
+      window.clearInterval(autosaveTimer);
+      window.removeEventListener('beforeunload', writeNow);
+      closeStart();
       void live?.leave();
       stopPeers();
       closeLoadMenu();

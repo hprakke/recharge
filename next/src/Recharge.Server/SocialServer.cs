@@ -816,11 +816,30 @@ namespace Recharge.Server
                     double x = msg.TryGetProperty("x", out JsonElement xe) && xe.ValueKind == JsonValueKind.Number ? xe.GetDouble() : 0;
                     double y = msg.TryGetProperty("y", out JsonElement ye) && ye.ValueKind == JsonValueKind.Number ? ye.GetDouble() : 0;
                     if (!double.IsFinite(x) || !double.IsFinite(y)) return;
-                    SendTo(others, new { type = "amp.cursor", room = code, from = user.Username, x, y });
+                    // A17: the sender's view (centre + zoom) rides along when given, so others can follow their camera
+                    double? vx = FiniteNum(msg, "vx"), vy = FiniteNum(msg, "vy"), vz = FiniteNum(msg, "vz");
+                    if (vx is double cx && vy is double cy && vz is double cz && cz > 0)
+                        SendTo(others, new { type = "amp.cursor", room = code, from = user.Username, x, y, vx = cx, vy = cy, vz = cz });
+                    else
+                        SendTo(others, new { type = "amp.cursor", room = code, from = user.Username, x, y });
+                    break;
+                }
+                case "amp.chat":
+                {
+                    // A16: a chat line inside the room, relayed to the other members with the sender's name
+                    string text = AmpRooms.CleanChat(Str(msg, "text"));
+                    if (text.Length == 0) return;
+                    List<int>? others = Amp.Relay(code, conn.Id, isEdit: false);
+                    if (others is null) return;
+                    SendTo(others, new { type = "amp.chat", room = code, from = user.Username, text });
                     break;
                 }
             }
         }
+
+        /// <summary>A finite number field of a frame, or null.</summary>
+        private static double? FiniteNum(JsonElement msg, string name) =>
+            msg.TryGetProperty(name, out JsonElement e) && e.ValueKind == JsonValueKind.Number && double.IsFinite(e.GetDouble()) ? e.GetDouble() : null;
 
         private async Task AmpApi(HttpListenerContext ctx, string method, string[] seg, string me)
         {
@@ -1101,6 +1120,7 @@ namespace Recharge.Server
                     case "amp.leave":
                     case "amp.ops":
                     case "amp.cursor":
+                    case "amp.chat":
                         AmpFrame(conn, user, msg, reference);
                         break;
                 }
