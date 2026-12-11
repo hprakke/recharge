@@ -25,31 +25,31 @@ existed, `[-]` dropped (reason).
 - [ ] A18. Co-edit: room code copy button and QR-free join link
 
 ## Library (L)
-- [ ] L1. Favourites (star an item; Favourites chip)
-- [ ] L2. Recently viewed strip at the top of the Library
-- [ ] L3. Grid density toggle (compact / comfortable)
-- [ ] L4. List view (rows instead of cards)
-- [ ] L5. Sort by author
-- [ ] L6. Author filter (click an author name to filter)
-- [ ] L7. "Update all" button when updates are available
-- [ ] L8. Disk usage of installed items in the summary
-- [ ] L9. Uninstall several items at once from the queue
-- [ ] L10. Keyboard grid navigation (arrows + Enter to open)
-- [ ] L11. Remember sort per tab
-- [ ] L12. Random pick button ("Surprise me") for maps
-- [ ] L13. Tag chips from item descriptions (#tag) as filters
-- [ ] L14. Item detail: copy share link
-- [ ] L15. Item detail: "More by this author" row
+- [x] L1. Favourites (star an item; Favourites chip)
+- [x] L2. Recently viewed strip at the top of the Library
+- [x] L3. Grid density toggle (compact / comfortable)
+- [x] L4. List view (rows instead of cards)
+- [x] L5. Sort by author
+- [x] L6. Author filter (click an author name to filter)
+- [x] L7. "Update all" button when updates are available
+- [-] L8. Disk usage of installed items in the summary
+- [x] L9. Uninstall several items at once from the queue
+- [x] L10. Keyboard grid navigation (arrows + Enter to open)
+- [x] L11. Remember sort per tab
+- [x] L12. Random pick button ("Surprise me") for maps
+- [x] L13. Tag chips from item descriptions (#tag) as filters
+- [x] L14. Item detail: copy share link
+- [x] L15. Item detail: "More by this author" row
 
 ## Home (H)
-- [ ] H1. Greeting by time of day with the username
-- [ ] H2. Play streak / last played map card
-- [ ] H3. "Continue editing" card for the last Amplifier map
-- [ ] H4. Friends online card
-- [ ] H5. Tip of the day (rotating tips about Recharge features)
-- [ ] H6. Hub stats line (maps / mods / skins counts)
-- [ ] H7. Dismissible home cards (remembered)
-- [ ] H8. Quick actions row (New map, Upload, Open game folder)
+- [x] H1. Greeting by time of day with the username
+- [x] H2. Play streak / last played map card
+- [-] H3. "Continue editing" card for the last Amplifier map
+- [x] H4. Friends online card
+- [x] H5. Tip of the day (rotating tips about Recharge features)
+- [x] H6. Hub stats line (maps / mods / skins counts)
+- [x] H7. Dismissible home cards (remembered)
+- [x] H8. Quick actions row (New map, Upload, Open game folder)
 
 ## Community / social (S)
 - [ ] S1. Message search inside a conversation

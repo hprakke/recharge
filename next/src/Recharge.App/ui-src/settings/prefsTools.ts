@@ -13,7 +13,7 @@ export function rowMatches(text: string, words: string[]): boolean {
 
 /** Device preferences that belong in a backup: Recharge UI keys, never anything that looks like a credential. */
 export function isBackupKey(key: string): boolean {
-  if (!key.startsWith('recharge.') && !key.startsWith('recharge-')) return false;
+  if (!/^recharge[.:-]/.test(key)) return false;
   return !/token|session|secret|password|auth|cookie/i.test(key);
 }
 

@@ -13,6 +13,7 @@ test('G4.1 every query word must appear, any order, any case', () => {
 
 test('G5.1 backups keep Recharge keys and never credentials', () => {
   assert.ok(isBackupKey('recharge.display'));
+  assert.ok(isBackupKey('recharge:library:favourites'));
   assert.ok(!isBackupKey('recharge.session.token'));
   assert.ok(!isBackupKey('recharge.authCookie'));
   assert.ok(!isBackupKey('other.thing'));
