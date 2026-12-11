@@ -991,3 +991,15 @@ canvas.lightbox-media { image-rendering: pixelated; width: min(86vw, 86vh); heig
 
 .tab-badge { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--magenta); color: #fff; font-size: 16px; line-height: 20px; text-align: center; }
 .tab-badge[hidden] { display: none; }
+
+/* Library quick navigation (#39): status chips in the filter row and "Also in" search jumps. */
+.status-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.status-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); color: var(--text-dim); font: inherit; font-size: 18px; cursor: pointer; }
+.status-chip:hover { color: var(--text); border-color: var(--line-hi); }
+.status-chip.is-on { color: #0c1a10; background: var(--green); border-color: var(--green); }
+.status-chip-count { padding: 0 6px; border-radius: 10px; background: var(--hover); font-size: 15px; line-height: 18px; }
+.status-chip.is-on .status-chip-count { background: rgba(0,0,0,.18); }
+.summary-elsewhere { display: inline-flex; flex-wrap: wrap; align-items: baseline; }
+.summary-elsewhere .summary-sep { margin-right: 8px; }
+.summary-elsewhere .link-button { padding: 0; border: 0; background: none; color: var(--green); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.summary-elsewhere .link-button:hover { color: var(--text); }

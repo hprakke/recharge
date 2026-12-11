@@ -20,20 +20,23 @@ import { openAuthModal } from '../account/index.js';
 import { buildDetail, loadingDetail, notFoundDetail, type Detail, type DetailOptions } from '../components/detail.js';
 import { clearCache, loadInstalled, loadKind, onHubChange, peekInstalled, peekKind } from '../lib/hub.js';
 import { perfRouteData } from '../perf.js';
+import { matchesElsewhere, matchesStatus, readStatus, statusCounts, STATUS_FILTERS, STATUS_LABEL, tabForKey, type StatusFilter } from '../lib/libraryNav.js';
 import {
   actionsOf, annotate, HUB_BASE, installedItems, KINDS, KIND_LABEL, isEmbeddedMod, matchesQuery, setItemBase, SORTS, sortItems, updatesOf,
   type InstalledData, type Item, type Kind, type Lists, type Sort,
 } from '../lib/library.js';
 
 /** The Library groups everything by kind: Maps, Mods, Skins, Games and Backgrounds (which includes playlists). */
-type Group = 'maps' | 'mods' | 'skins' | 'games' | 'backgrounds';
+type Group = 'all' | 'maps' | 'mods' | 'skins' | 'games' | 'backgrounds';
 type View = 'installed' | 'browse' | 'updates' | 'uploads';
 /** view null = not chosen yet: Installed when this kind has anything installed, else Browse. */
-type State = { kind: Group; view: View | null; show: 'all' | Kind; sort: Sort; q: string };
+type State = { kind: Group; view: View | null; show: 'all' | Kind; status: StatusFilter; sort: Sort; q: string };
 
 interface GroupInfo { label: string; icon: string; kinds: Kind[]; views: View[]; empty: string }
 const GROUPS: Record<Group, GroupInfo> = {
   // One Browse view per kind: installed, updatable and browsable items all together (status shown on the card).
+  // Everything in one list (#39): a kind tag on each card says what it is.
+  all: { label: 'All', icon: 'library', kinds: ['maps', 'mods', 'skins', 'backgrounds', 'playlists', 'games'], views: ['browse'], empty: 'Everything you install shows up here.' },
   maps: { label: 'Maps', icon: 'maps', kinds: ['maps'], views: ['browse'], empty: 'Maps you install show up here.' },
   mods: { label: 'Mods', icon: 'mods', kinds: ['mods'], views: ['browse'], empty: 'Mods you install show up here.' },
   skins: { label: 'Skins', icon: 'skins', kinds: ['skins'], views: ['browse'], empty: 'Skins you install show up here.' },
@@ -46,7 +49,7 @@ const SORT_LABEL: Record<Sort, string> = { new: 'Newest', updated: 'Recently upd
 
 let uploads: { element: HTMLElement; ready: Promise<void>; filter(query: string): void; reload(): void } | null = null;
 
-const DEFAULT_STATE: State = { kind: 'maps', view: null, show: 'all', sort: 'new', q: '' };
+const DEFAULT_STATE: State = { kind: 'maps', view: null, show: 'all', status: 'any', sort: 'new', q: '' };
 
 /** The list state last shown, so a detail panel opens over the same list. */
 let lastList: State = { ...DEFAULT_STATE };
@@ -99,6 +102,7 @@ export function readState(route: ParsedRoute, fallback: State): State {
     kind,
     view: GROUPS[kind].views.length === 1 ? GROUPS[kind].views[0] : view,
     show: (GROUPS[kind].kinds as string[]).includes(show) ? (show as Kind) : 'all',
+    status: route.isPanel && !route.query.status ? base.status : readStatus(route.query.status),
     sort: (SORTS as string[]).includes(sort) ? (sort as Sort) : 'new',
     q: route.isPanel ? base.q : route.query.q || '',
   };
@@ -108,6 +112,7 @@ function queryFor(value: State): Query {
   const query: Query = { kind: value.kind, sort: value.sort };
   if (value.view) query.view = value.view;
   if (value.show !== 'all') query.show = value.show;
+  if (value.status !== 'any') query.status = value.status;
   if (value.q) query.q = value.q;
   return query;
 }
@@ -119,10 +124,9 @@ function baseRoute(value: State): string {
 const currentView = (): View => state.view || 'browse';
 
 /** Items for the current view, before search and sort. */
-function modeItems(): Item[] {
+function modeItems(kinds: Kind[] = groupKinds()): Item[] {
   const withStatus: Lists = emptyLists();
   for (const kind of KINDS) withStatus[kind] = lists[kind] ? annotate(lists[kind] as Item[], installed) : null;
-  const kinds = groupKinds();
   if (currentView() === 'browse') {
     const out: Item[] = [];
     const seen = new Set<string>();
@@ -308,7 +312,7 @@ function renderBar(shown: number): void {
   }
   const info = GROUPS[state.kind];
   const view = currentView();
-  paintInto(filtersHost, [state.kind, view, state.show, state.sort, shown].join('|'), () => [
+  paintInto(filtersHost, [state.kind, view, state.show, state.status, state.sort, shown, Object.values(lastStatusCounts).join(',')].join('|'), () => [
     info.views.length > 1
       ? tabs(info.views.map((v) => ({ value: v, label: VIEW_LABEL[v] })), {
         value: view,
@@ -317,7 +321,7 @@ function renderBar(shown: number): void {
           syncRoute();
         },
       })
-      : h('span'),
+      : statusChips(),
     h('div', { className: 'filter-spacer' }),
     h('span', { className: 'filter-count', text: shown + (shown === 1 ? ' item' : ' items') }),
     selectControl(
@@ -403,6 +407,38 @@ async function runItems(items: Item[]): Promise<void> {
   if (token === generation) render(); else renderQueueBar();
 }
 
+/** Everything / Installed / Updates / Not installed, with counts for the current tab and search. */
+let lastStatusCounts: Record<StatusFilter, number> = { any: 0, installed: 0, updates: 0, new: 0 };
+
+function statusChips(): HTMLElement {
+  const row = h('div', { className: 'status-chips', attrs: { role: 'group', 'aria-label': 'Show' } });
+  for (const status of STATUS_FILTERS) {
+    const count = lastStatusCounts[status];
+    if (status !== 'any' && status !== state.status && count === 0) continue;
+    const chip = h('button', {
+      className: 'status-chip' + (status === state.status ? ' is-on' : ''),
+      attrs: { type: 'button', 'aria-pressed': status === state.status ? 'true' : 'false' },
+    });
+    chip.appendChild(h('span', { text: STATUS_LABEL[status] }));
+    if (status !== 'any') chip.appendChild(h('span', { className: 'status-chip-count', text: String(count) }));
+    chip.addEventListener('click', () => {
+      if (state.status === status) return;
+      state.status = status;
+      syncRoute();
+    });
+    row.appendChild(chip);
+  }
+  return row;
+}
+
+/** A tag naming the kind, for cards in the All tab. */
+function withKindTag(card: HTMLElement, item: Item): HTMLElement {
+  if (state.kind !== 'all') return card;
+  const badges = card.querySelector('.card-badges');
+  if (badges) badges.insertBefore(h('span', { className: 'badge badge-kind kind-' + item.kind, text: KIND_LABEL[item.kind] }), badges.firstChild);
+  return card;
+}
+
 function chooseKind(kind: Group): void {
   if (kind === state.kind && state.view !== 'uploads') return;
   state = { ...state, kind, view: GROUPS[kind].views.length === 1 ? GROUPS[kind].views[0] : null, show: 'all' };
@@ -413,7 +449,25 @@ function renderSummary(): void {
   if (!summary) return;
   summary.replaceChildren();
   if (state.sort === 'popular') summary.appendChild(h('span', { className: 'summary-hint', text: 'No popularity data yet, so Popular keeps the hub order.' }));
-  if (state.q) summary.appendChild(h('span', { className: 'summary-search', text: 'Search: ' + state.q }));
+  if (state.q) {
+    summary.appendChild(h('span', { className: 'summary-search', text: 'Search: ' + state.q }));
+    // Matches in the other tabs, one click away (#39).
+    const groupKindsMap = {} as Record<Group, Kind[]>;
+    for (const id of GROUP_IDS) groupKindsMap[id] = GROUPS[id].kinds;
+    const elsewhere = matchesElsewhere(modeItems(KINDS), state.kind, groupKindsMap, (item) => matchesQuery(item, state.q) && matchesStatus(item, state.status));
+    if (elsewhere.length > 0) {
+      const hint = h('span', { className: 'summary-elsewhere' });
+      hint.appendChild(h('span', { className: 'summary-sep', text: '·' }));
+      hint.appendChild(h('span', { text: state.kind === 'all' ? 'Jump to ' : 'Also in ' }));
+      elsewhere.forEach((entry, i) => {
+        if (i > 0) hint.appendChild(h('span', { text: ', ' }));
+        const link = h('button', { className: 'link-button', attrs: { type: 'button' }, text: GROUPS[entry.group].label + ' (' + entry.count + ')' });
+        link.addEventListener('click', () => chooseKind(entry.group));
+        hint.appendChild(link);
+      });
+      summary.appendChild(hint);
+    }
+  }
 }
 
 /** One merged Browse view holds installed, updatable and browsable items together. */
@@ -447,6 +501,8 @@ function render(): void {
 
   let items = modeItems().filter((item) => state.show === 'all' || item.kind === state.show);
   if (state.q) items = items.filter((item) => matchesQuery(item, state.q));
+  lastStatusCounts = statusCounts(items);
+  items = items.filter((item) => matchesStatus(item, state.status));
   items = sortItems(items, state.sort);
   renderBar(items.length);
   renderSummary();
@@ -472,8 +528,8 @@ function render(): void {
   if (items.length > 0) {
     nodes.push(cardGrid(items, (item) => {
       const key = itemKey(item);
-      if (!canQueue(item) && !queue.has(key)) return itemCard(item);
-      return selectableCard(item, {
+      if (!canQueue(item) && !queue.has(key)) return withKindTag(itemCard(item), item);
+      return withKindTag(selectableCard(item, {
         key,
         selected: queue.has(key),
         canSelect: canQueue(item) && !queueRunning,
@@ -482,7 +538,7 @@ function render(): void {
         onToggle: () => toggleQueued(item),
         onInstall: () => void runItems([item]),
         busy: queueRunning,
-      });
+      }), item);
     }, { minWidth: 220 }));
   } else if (loading) {
     nodes.push(skeletonCards(8));
@@ -494,6 +550,13 @@ function render(): void {
 }
 
 function emptyForView(): HTMLElement {
+  if (state.status !== 'any') {
+    return emptyState('search', 'Nothing ' + STATUS_LABEL[state.status].toLowerCase() + ' here', 'Nothing in ' + GROUPS[state.kind].label + ' matches this filter.', {
+      label: 'Show everything',
+      kind: 'secondary',
+      onClick: () => { state.status = 'any'; syncRoute(); },
+    });
+  }
   if (state.q) {
     return emptyState('search', 'No matches', 'Nothing matches "' + state.q + '". Try fewer words.', {
       label: 'Clear search',
@@ -581,6 +644,16 @@ let unsubscribe: (() => void) | null = null;
 
 /** Esc empties the queue (unless a panel is open: Esc closes that first). */
 function onQueueKey(event: KeyboardEvent): void {
+  // Number keys 1-6 switch Library tabs (#39), outside text fields, panels and dialogs.
+  const tab = tabForKey(event.key, GROUP_IDS, { ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey });
+  if (tab && page && !page.classList.contains('has-panel') && !document.querySelector('.modal-overlay') && !event.defaultPrevented) {
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest?.('input, textarea, select, [contenteditable="true"]')) {
+      event.preventDefault();
+      chooseKind(tab);
+      return;
+    }
+  }
   if (event.key !== 'Escape' || queue.size === 0 || queueRunning || !page || page.classList.contains('has-panel')) return;
   if ((event.target as HTMLElement | null)?.closest?.('input, textarea, select')) return;
   clearQueue();
@@ -689,6 +762,7 @@ export const libraryPage: PageModule = {
       kind: typeof value.kind === 'string' && (GROUP_IDS as string[]).includes(value.kind) ? value.kind : state.kind,
       view: typeof value.view === 'string' ? value.view : state.view,
       show: typeof value.show === 'string' ? value.show : state.show,
+      status: typeof value.status === 'string' ? readStatus(value.status) : state.status,
       sort: typeof value.sort === 'string' ? (value.sort as Sort) : state.sort,
       q: typeof value.q === 'string' ? value.q : state.q,
     };
