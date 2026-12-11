@@ -74,14 +74,14 @@ existed, `[-]` dropped (reason).
 - [ ] S20. Announcement channel type (only moderators post)
 
 ## Profiles (P)
-- [ ] P1. More frame patterns (zigzag, dotted, double)
-- [ ] P2. Name gradient direction option (horizontal / diagonal / vertical)
-- [ ] P3. Profile badges for roles (moderator, map maker with N maps)
-- [ ] P4. Profile "About" field length counter
-- [ ] P5. Random look button in the profile editor
-- [ ] P6. Profile look presets (save / load your own looks locally)
-- [ ] P7. Banner colour picker preview swatches
-- [ ] P8. Share profile link button
+- [x] P1. More frame patterns (zigzag, dotted, double)
+- [x] P2. Name gradient direction option (horizontal / diagonal / vertical)
+- [x] P3. Profile badges for roles (moderator, map maker with N maps)
+- [=] P4. Profile "About" field length counter
+- [x] P5. Random look button in the profile editor
+- [x] P6. Profile look presets (save / load your own looks locally)
+- [x] P7. Banner colour picker preview swatches
+- [x] P8. Share profile link button
 
 ## Settings / shell (G)
 - [x] G1. Accent colour choice (green / blue / magenta / orange)
@@ -131,4 +131,4 @@ existed, `[-]` dropped (reason).
 - [ ] I8. FPS / ping corner readout toggle
 
 ## Glyphs (requested)
-- [ ] Y1. Redesign every glyph to be simple and easy to understand (icons.ts set + kind tiles)
+- [x] Y1. Redesign every glyph to be simple and easy to understand (icons.ts set + kind tiles)

@@ -21,7 +21,7 @@ import { profileBadges, profileLink } from './badges.js';
 
 function copyProfileLink(username: string): void {
   const link = profileLink(username);
-  const done = (): void => toast('Link to ' + username + '\'s profile copied.', 'success');
+  const done = (): void => { toast('Link to ' + username + '\'s profile copied.', 'success'); };
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done, () => { toast('Could not copy: ' + link, 'info'); });
   else toast('Copy this link: ' + link, 'info');
 }
