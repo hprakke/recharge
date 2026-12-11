@@ -52,26 +52,26 @@ existed, `[-]` dropped (reason).
 - [x] H8. Quick actions row (New map, Upload, Open game folder)
 
 ## Community / social (S)
-- [ ] S1. Message search inside a conversation
-- [ ] S2. Pinned messages per channel (server side + UI)
-- [ ] S3. Message reactions summary tooltip (who reacted)
-- [ ] S4. Slow mode per channel (moderator setting, server enforced)
-- [ ] S5. Word filter per server (moderator list, server enforced)
-- [ ] S6. Member list grouping by role
-- [ ] S7. Typing indicator text for several typers ("A and B are typing")
-- [ ] S8. Draft per conversation kept when switching
-- [ ] S9. Jump to first unread message
-- [ ] S10. Mark all conversations read
-- [ ] S11. Relative timestamps with full date on hover
-- [ ] S12. Mute a conversation (no alerts)
-- [ ] S13. Server invite expiry choices
-- [ ] S14. Forum: sort threads by newest / most replies / last activity
-- [ ] S15. Forum: draft saving for new threads
-- [ ] S16. Friends: sort and filter by online
-- [ ] S17. Players list: search by name
-- [ ] S18. Server audit: moderation log filter by action
-- [ ] S19. Message edit history ("edited" tooltip with time)
-- [ ] S20. Announcement channel type (only moderators post)
+- [x] S1. Message search inside a conversation
+- [x] S2. Pinned messages per channel (server side + UI)
+- [x] S3. Message reactions summary tooltip (who reacted)
+- [x] S4. Slow mode per channel (moderator setting, server enforced)
+- [x] S5. Word filter per server (moderator list, server enforced)
+- [=] S6. Member list grouping by role
+- [x] S7. Typing indicator text for several typers ("A and B are typing")
+- [=] S8. Draft per conversation kept when switching
+- [x] S9. Jump to first unread message
+- [x] S10. Mark all conversations read
+- [x] S11. Relative timestamps with full date on hover
+- [x] S12. Mute a conversation (no alerts)
+- [x] S13. Server invite expiry choices
+- [x] S14. Forum: sort threads by newest / most replies / last activity
+- [x] S15. Forum: draft saving for new threads
+- [x] S16. Friends: sort and filter by online
+- [=] S17. Players list: search by name
+- [x] S18. Server audit: moderation log filter by action
+- [x] S19. Message edit history ("edited" tooltip with time)
+- [x] S20. Announcement channel type (only moderators post)
 
 ## Profiles (P)
 - [x] P1. More frame patterns (zigzag, dotted, double)
@@ -98,37 +98,44 @@ existed, `[-]` dropped (reason).
 - [x] G12. Keyboard shortcut list page in Settings
 
 ## DOTnet modes and net logic (D) — game-independent logic + tests only, in-game check pending the user
-- [ ] D1. King of the Hill scoring rules (Recharge.Net)
-- [ ] D2. Race mode: checkpoint order and split times
-- [ ] D3. Ranked: placement matches (first 5 games weigh double)
-- [ ] D4. Ranked: season reset rule (soft reset toward the middle)
-- [ ] D5. Ranked: rank decay after inactivity
-- [ ] D6. Lobby: map vote tally with tie-break
-- [ ] D7. Lobby: team balancer by rating
-- [ ] D8. Spectator queue order
-- [ ] D9. Infection mode rules (tag variant: tagged players stay tagged)
-- [ ] D10. Match summary model (MVP, longest streak)
+- [x] D1. King of the Hill scoring rules (Recharge.Net)
+- [x] D2. Race mode: checkpoint order and split times
+- [x] D3. Ranked: placement matches (first 5 games weigh double)
+- [x] D4. Ranked: season reset rule (soft reset toward the middle)
+- [x] D5. Ranked: rank decay after inactivity
+- [x] D6. Lobby: map vote tally with tie-break
+- [x] D7. Lobby: team balancer by rating
+- [x] D8. Spectator queue order
+- [x] D9. Infection mode rules (tag variant: tagged players stay tagged)
+- [x] D10. Match summary model (MVP, longest streak)
 
 ## Social server (V)
-- [ ] V1. Rate-limit friendly error messages with retry-after
-- [ ] V2. Server icon letters fallback (two initials)
-- [ ] V3. Channel topic field
-- [ ] V4. Server member count in the server list
-- [ ] V5. Health endpoint with uptime and counts
-- [ ] V6. Data compaction for jsonl stores on start
-- [ ] V7. Moderation: bulk delete last N messages of a user
-- [ ] V8. Moderation: warn action (logged, shown to the user)
-- [ ] V9. Invite usage count limits
+- [x] V1. Rate-limit friendly error messages with retry-after
+- [=] V2. Server icon letters fallback (two initials)
+- [x] V3. Channel topic field
+- [x] V4. Server member count in the server list
+- [x] V5. Health endpoint with uptime and counts
+- [x] V6. Data compaction for jsonl stores on start
+- [x] V7. Moderation: bulk delete last N messages of a user
+- [x] V8. Moderation: warn action (logged, shown to the user)
+- [x] V9. Invite usage count limits
 
 ## In-game (I) — added on request; code + build + stage + repair, game run waits for the user
-- [ ] I1. In-game toast when a friend comes online (Recharge.Module.Net)
-- [ ] I2. Speedrun timer overlay toggle with split per map (Loader UI)
-- [ ] I3. Ranked: rank badge next to names in the lobby panel
-- [ ] I4. Battle Royale: shrinking zone warning text and countdown
-- [ ] I5. Practice mode: save/load position hotkeys (F5/F9) when not in multiplayer
-- [ ] I6. Lobby panel: ping column
-- [ ] I7. Map-end results screen for multiplayer races
-- [ ] I8. FPS / ping corner readout toggle
+- [-] I1. In-game toast when a friend comes online (Recharge.Module.Net)
+- [x] I2. Speedrun timer overlay toggle with split per map (Loader UI)
+- [x] I3. Ranked: rank badge next to names in the lobby panel
+- [x] I4. Battle Royale: shrinking zone warning text and countdown
+- [x] I5. Practice mode: save/load position hotkeys (F5/F9) when not in multiplayer
+- [x] I6. Lobby panel: ping column
+- [x] I7. Map-end results screen for multiplayer races
+- [x] I8. FPS / ping corner readout toggle
 
 ## Glyphs (requested)
 - [x] Y1. Redesign every glyph to be simple and easy to understand (icons.ts set + kind tiles)
+
+## Notes
+- D and I items: built against the game and the DLLs restaged, with **in-game checks pending the user**. Risks to check first: race checkpoints (each course's end gate), and F5/F7/F8/F9 clashing with game bindings.
+- I1 dropped: Module.Net gets no presence data from the app link.
+- L8 dropped: installed data has no sizes. H3 dropped: the Amplifier kept no last-map record (A8 recent maps now exists, so H3 could use it later).
+- Social server features (pins, slow mode, word filter, invites, announcements, warn, amp chat) need the social server redeployed before real users see them.
+- S14 "Most replies" re-sorts each forum page locally; the hub (separate repo) has no such order.
