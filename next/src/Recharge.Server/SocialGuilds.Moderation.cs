@@ -175,6 +175,7 @@ namespace Recharge.Server
         private void RemoveLocked(ServerRec s, string who)
         {
             s.Members = s.Members.Where(k => k != who).ToArray();
+            s.JoinedAt?.Remove(who);
             _memberRoles.Remove(s.Id + "|" + who);
             _servers.Put(s.Id, s);
             Notify(who, new { type = "server-left", id = s.Id });
