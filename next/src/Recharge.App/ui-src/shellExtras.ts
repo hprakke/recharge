@@ -191,18 +191,7 @@ function captureErrors(): void {
 }
 
 export async function openDiagnostics(): Promise<void> {
-  const settle = <T>(p: Promise<T>): Promise<T | null> => p.then((v) => v, () => null);
-  const [app, game, loader, status] = await Promise.all([
-    settle(call<AppInfo>('app.info')),
-    settle(call<GameInfo>('game.find')),
-    settle(call<{ state?: string; detail?: string }>('loader.status')),
-    settle(call<{ channel?: string }>('updates.status')),
-  ]);
-  const text = diagnosticsReport({
-    app, game: game?.path || null, loader, channel: status?.channel || null,
-    userAgent: navigator.userAgent, screen: window.innerWidth + '×' + window.innerHeight + ' @' + window.devicePixelRatio + 'x',
-    errors: recentErrors,
-  });
+  const text = await gatherDiagnostics();
   const pre = h('pre', { className: 'diag-report', text });
   modal({
     title: 'Diagnostics',
@@ -211,6 +200,22 @@ export async function openDiagnostics(): Promise<void> {
       { label: 'Copy report', kind: 'primary', onClick: () => { void navigator.clipboard?.writeText(text).then(() => toast('Report copied', 'success'), () => toast('Could not copy', 'error')); return false; } },
       { label: 'Close' },
     ],
+  });
+}
+
+/** The diagnostics report text for this machine right now (bridge calls that fail just leave their line blank). */
+export async function gatherDiagnostics(): Promise<string> {
+  const settle = <T>(p: Promise<T>): Promise<T | null> => p.then((v) => v, () => null);
+  const [app, game, loader, status] = await Promise.all([
+    settle(call<AppInfo>('app.info')),
+    settle(call<GameInfo>('game.find')),
+    settle(call<{ state?: string; detail?: string }>('loader.status')),
+    settle(call<{ channel?: string }>('updates.status')),
+  ]);
+  return diagnosticsReport({
+    app, game: game?.path || null, loader, channel: status?.channel || null,
+    userAgent: navigator.userAgent, screen: window.innerWidth + '×' + window.innerHeight + ' @' + window.devicePixelRatio + 'x',
+    errors: recentErrors,
   });
 }
 

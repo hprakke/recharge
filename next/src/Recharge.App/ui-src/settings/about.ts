@@ -2,7 +2,8 @@ import { h } from '../dom.js';
 import { call, describeError, type AppInfo } from '../bridge.js';
 import { panel, type Section } from './ui.js';
 import { button } from '../components/button.js';
-import { openDiagnostics, startTour } from '../shellExtras.js';
+import { gatherDiagnostics, openDiagnostics, startTour } from '../shellExtras.js';
+import { openBugReport } from '../shellRound3.js';
 
 export function aboutSection(): Section {
   const list = h('dl', { className: 'about-list' });
@@ -27,6 +28,7 @@ export function aboutSection(): Section {
   );
   node.appendChild(h('div', { className: 'about-actions' },
     button('Diagnostics report', { kind: 'secondary', icon: 'info', onClick: () => { void openDiagnostics(); } }),
+    button('Report a bug', { kind: 'secondary', icon: 'info', onClick: () => { void openBugReport(gatherDiagnostics); } }),
     button('Show the tour', { kind: 'ghost', icon: 'sparkles', onClick: () => startTour() })));
   node.appendChild(h('p', { className: 'credits', text: 'Recharge by Flipped and contributors. Thanks to everyone who makes maps, mods and skins.' }));
   return { node };

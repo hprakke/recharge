@@ -77,7 +77,9 @@ export function openPalette(commands: Command[]): void {
     window.setTimeout(() => command.run(), 0);
   };
   const paint = (): void => {
-    shown = rankCommands(commands, input.value, 14);
+    // Recent copies only lead the empty list; a typed query ranks the originals.
+    const pool = input.value.trim() ? commands.filter((c) => c.group !== 'Recent') : commands;
+    shown = rankCommands(pool, input.value, 14);
     if (active >= shown.length) active = Math.max(0, shown.length - 1);
     list.replaceChildren();
     if (shown.length === 0) list.appendChild(h('div', { className: 'palette-empty', text: 'Nothing matches.' }));
@@ -121,12 +123,12 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: 'Mouse back / forward', what: 'Back / forward', where: 'Anywhere' },
   { keys: 'Esc', what: 'Close a dialog, side panel or the install queue', where: 'Anywhere' },
   { keys: '1 – 6', what: 'Switch Library tabs', where: 'Library' },
-  { keys: '?', what: 'Editor shortcut sheet', where: 'Amplifier' },
+  { keys: '?', what: 'This shortcut sheet (the Amplifier has its own)', where: 'Anywhere' },
 ];
 
-export function openShortcutSheet(): void {
+export function openShortcutSheet(rows: Shortcut[] = SHORTCUTS): void {
   const table = h('table', { className: 'shortcut-table' });
-  for (const s of SHORTCUTS) {
+  for (const s of rows) {
     const tr = h('tr');
     tr.append(h('td', {}, h('kbd', { text: s.keys })), h('td', { text: s.what }), h('td', { className: 'dim', text: s.where }));
     table.appendChild(tr);

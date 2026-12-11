@@ -50,9 +50,9 @@ Same rules as rounds 1–2 (local only, no live writes, no game runs, tests for 
 - [ ] M8. Configurable key bindings for the Recharge multiplayer keys (file-based, read on load), resolving the B/V/Y/N/Tab clash risk
 
 ## Shell (N)
-- [ ] N1. Settings: export / import all settings as a file (uses prefsTools backup)
-- [ ] N2. Command palette: recent commands at the top
-- [ ] N3. Topbar: quick account switcher menu items (profile, settings, sign out) keyboard reachable
-- [ ] N4. Page zoom shortcuts (Ctrl+= / Ctrl+- / Ctrl+0) tied to the display scale pref
-- [ ] N5. "Report a bug" helper: opens prefilled text with diagnostics report copied
-- [ ] N6. Keyboard shortcut sheet lists the round 2–3 shortcuts (generated from commands)
+- [=] N1. Settings: export / import all settings as a file (uses prefsTools backup) (Settings > Appearance already has Export / Import)
+- [x] N2. Command palette: recent commands at the top
+- [x] N3. Topbar: quick account switcher menu items (profile, settings, sign out) keyboard reachable
+- [x] N4. Page zoom shortcuts (Ctrl+= / Ctrl+- / Ctrl+0) tied to the display scale pref
+- [x] N5. "Report a bug" helper: opens prefilled text with diagnostics report copied
+- [x] N6. Keyboard shortcut sheet lists the round 2–3 shortcuts (generated from commands)

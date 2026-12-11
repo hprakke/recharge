@@ -20,6 +20,7 @@ import { enterMotion } from './navMotion.js';
 import { rememberRoute, startHash } from './settings/display.js';
 import { initCommands } from './commands.js';
 import { initShellExtras } from './shellExtras.js';
+import { initShellRound3 } from './shellRound3.js';
 
 const routes: PageRegistry = {
   home: homePage,
@@ -56,3 +57,4 @@ initCallAlerts();
 initLobbyPresence();
 initCommands();
 initShellExtras();
+initShellRound3();

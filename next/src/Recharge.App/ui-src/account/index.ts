@@ -11,6 +11,7 @@ import { authorName } from '../components/itemCard.js';
 import { playerAvatar } from '../community/people.js';
 import { profileRoute } from '../community/format.js';
 import { buildRoute } from '../router.js';
+import { menuKeys } from '../shellRound3.js';
 
 export type AuthMode = 'login' | 'register';
 
@@ -103,10 +104,12 @@ export function initAccountChip(chip: HTMLElement): void {
     menu.appendChild(h('a', { className: 'account-item', attrs: { href: profileRoute(me.username), role: 'menuitem' }, text: 'Profile', on: { click: () => closeMenu() } }));
     // "Your uploads" moved here from the library toolbar — it's part of your profile.
     menu.appendChild(h('a', { className: 'account-item', attrs: { href: buildRoute('/library', { kind: 'maps', view: 'uploads', sort: 'new' }), role: 'menuitem' }, text: 'Your uploads', on: { click: () => closeMenu() } }));
+    menu.appendChild(h('a', { className: 'account-item', attrs: { href: '#/settings', role: 'menuitem' }, text: 'Settings', on: { click: () => closeMenu() } }));
     menu.appendChild(h('button', {
       className: 'account-item', attrs: { type: 'button', role: 'menuitem' }, text: 'Log out',
       on: { click: () => { closeMenu(); signOut().then(() => toast('Logged out.', 'info'), (e) => toast(describeError(e), 'error')); } },
     }));
+    menuKeys(menu, '.account-item');
     document.body.appendChild(menu);
     const box = chip.getBoundingClientRect();
     menu.style.top = Math.round(box.bottom + 6) + 'px';

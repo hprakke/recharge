@@ -9,7 +9,9 @@ import { toggleSidebar } from './shell.js';
 import { navAnimEnabled, setNavAnim } from './settings/navAnim.js';
 import { glyphNavEnabled, setGlyphNav } from './settings/glyphNav.js';
 import { displayPrefs, saveDisplay } from './settings/display.js';
-import { openDiagnostics, setSounds, soundsEnabled, startTour } from './shellExtras.js';
+import { gatherDiagnostics, openDiagnostics, setSounds, soundsEnabled, startTour } from './shellExtras.js';
+import { MORE_SHORTCUTS, openBugReport, recentIds, rememberCommand, shortcutRows, withRecent } from './shellRound3.js';
+import { SHORTCUTS } from './components/palette.js';
 
 const page = (id: string, label: string, hash: string, iconName: string, keywords = '', group = 'Go to'): Command =>
   ({ id, label, group, icon: iconName, keywords, run: () => go(hash) });
@@ -47,8 +49,14 @@ export function appCommands(): Command[] {
     { id: 'diag', label: 'Diagnostics report', group: 'Help', icon: 'info', keywords: 'bug report version debug support', run: () => { void openDiagnostics(); } },
     { id: 'tour', label: 'Show the tour again', group: 'Help', icon: 'sparkles', keywords: 'welcome intro help guide', run: () => startTour() },
     { id: 'sounds', label: 'Toggle UI sounds', group: 'Actions', icon: 'bell', keywords: 'click audio', run: () => { setSounds(!soundsEnabled()); toast(soundsEnabled() ? 'UI sounds on' : 'UI sounds off', 'info'); } },
-    { id: 'keys', label: 'Keyboard shortcuts', group: 'Help', icon: 'info', keywords: 'keys hotkeys help', hint: '?', run: () => openShortcutSheet() },
+    { id: 'keys', label: 'Keyboard shortcuts', group: 'Help', icon: 'info', keywords: 'keys hotkeys help', hint: '?', run: () => openAppShortcuts() },
+    { id: 'bug', label: 'Report a bug', group: 'Help', icon: 'info', keywords: 'issue problem broken support feedback', run: () => { void openBugReport(gatherDiagnostics); } },
   ];
+}
+
+/** The app shortcut sheet: fixed keys, round 2-3 keys, and every palette command with a key hint. */
+export function openAppShortcuts(): void {
+  openShortcutSheet(shortcutRows([...SHORTCUTS, ...MORE_SHORTCUTS], appCommands()));
 }
 
 function openToastHistory(): void {
@@ -69,6 +77,16 @@ export function initCommands(): void {
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'p' || event.altKey) return;
     if (document.querySelector('.amp-root')) return;
     event.preventDefault();
-    openPalette(appCommands());
+    const recent = withRecent(appCommands(), recentIds());
+    openPalette(recent.map((c) => ({ ...c, run: () => { rememberCommand(c.id); c.run(); } })));
+  });
+  // ? opens the shortcut sheet when no field has focus (the Amplifier keeps its own sheet).
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== '?' || event.ctrlKey || event.metaKey || event.altKey) return;
+    const t = event.target as HTMLElement | null;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (document.querySelector('.amp-root, .modal-overlay')) return;
+    event.preventDefault();
+    openAppShortcuts();
   });
 }
