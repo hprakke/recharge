@@ -40,6 +40,7 @@ namespace Recharge.Server
         private readonly JsonlStore<ArsenalRec> _arsenals;
         private readonly JsonlStore<ModStateRec> _modStates;
         private readonly JsonlStore<ModLogRec> _modLog;
+        private readonly JsonlStore<InviteRec> _invites;
         private readonly Dictionary<string, List<MessageRec>> _byConv = new Dictionary<string, List<MessageRec>>(StringComparer.Ordinal);
         private readonly Dictionary<string, Dictionary<int, Live>> _live = new Dictionary<string, Dictionary<int, Live>>(StringComparer.Ordinal);
         private readonly RateLimiter _messageLimit;
@@ -95,6 +96,7 @@ namespace Recharge.Server
             _arsenals = new JsonlStore<ArsenalRec>(System.IO.Path.Combine(dir, "arsenal.jsonl"));
             _modStates = new JsonlStore<ModStateRec>(System.IO.Path.Combine(dir, "modstates.jsonl"));
             _modLog = new JsonlStore<ModLogRec>(System.IO.Path.Combine(dir, "modlog.jsonl"));
+            _invites = new JsonlStore<InviteRec>(System.IO.Path.Combine(dir, "invites.jsonl"));
             Migrate();
             foreach (MessageRec m in _messages.Items.Values.OrderBy(m => m.Id))
             {
@@ -108,6 +110,7 @@ namespace Recharge.Server
         {
             _users.Dispose(); _friends.Dispose(); _requests.Dispose(); _blocks.Dispose();
             _messages.Dispose(); _reads.Dispose(); _settings.Dispose(); _shares.Dispose(); _profiles.Dispose(); _convs.Dispose(); _emojis.Dispose(); _servers.Dispose(); _channels.Dispose();
+            _categories.Dispose(); _roles.Dispose(); _memberRoles.Dispose(); _serverEmojis.Dispose(); _arsenals.Dispose(); _modStates.Dispose(); _modLog.Dispose(); _invites.Dispose();
         }
 
         // ---- names ----

@@ -76,8 +76,18 @@ namespace Recharge.Server
             return r.Length <= ModReasonChars ? r : r.Substring(0, ModReasonChars);
         }
 
-        /// <summary>One moderation action: kick, ban, unban, timeout (minutes; 0 lifts it).</summary>
-        public object Moderate(string meName, string id, string action, string userName, string? reason, int minutes)
+        public const int MaxPurge = 100;
+
+        /// <summary>The newest warnings `user` was given in this server (reason + time), newest first; at most 5.</summary>
+        private object[] WarningsFor(string serverId, string user) =>
+            _modLog.Items.Values.Where(r => r.ServerId == serverId && r.Action == "warn" && r.Target == user)
+                .OrderByDescending(r => r.Ts).Take(5).Select(r => (object)new { reason = r.Reason, ts = r.Ts }).ToArray();
+
+        /// <summary>
+        /// One moderation action: kick, ban, unban, timeout (minutes; 0 lifts it), warn (logged and shown to them) or purge
+        /// (delete their newest <paramref name="count"/> messages across this server's text channels).
+        /// </summary>
+        public object Moderate(string meName, string id, string action, string userName, string? reason, int minutes, int count = 0)
         {
             lock (_gate)
             {
@@ -124,12 +134,41 @@ namespace Recharge.Server
                         Notify(who, new { type = "moderated", serverId = s.Id, action, reason = why, until = state.MutedUntil });
                         break;
                     }
+                    case "warn":
+                        if (!member) throw new SocialException(404, "That user is not in this server.");
+                        if (why.Length == 0) throw new SocialException(400, "A warning needs a reason.");
+                        LogModeration(s.Id, "warn", who, me, why, 0);
+                        Notify(who, new { type = "moderated", serverId = s.Id, serverName = s.Name, action, reason = why });
+                        break;
+                    case "purge":
+                    {
+                        int n = Math.Clamp(count, 1, MaxPurge);
+                        int removed = PurgeLocked(s, who, n);
+                        LogModeration(s.Id, "purge", who, me, removed + " message(s)" + (why.Length > 0 ? ": " + why : ""), 0);
+                        if (_servers.TryGet(s.Id, out ServerRec? kept)) PushServer(kept);
+                        return new { status = "ok", action, username = Display(who), removed };
+                    }
                     default:
                         throw new SocialException(400, "Unknown moderation action.");
                 }
                 if (_servers.TryGet(s.Id, out ServerRec? still)) PushServer(still);
                 return new { status = "ok", action, username = Display(who) };
             }
+        }
+
+        /// <summary>Tombstone `who`'s newest `n` live messages across the server's text channels (caller holds _gate).</summary>
+        private int PurgeLocked(ServerRec s, string who, int n)
+        {
+            var channels = ChannelsOf(s.Id).Where(c => c.Kind != "voice").ToList();
+            var victims = channels
+                .SelectMany(c => ListOf(c.Id).Where(m => m.From == who && m.DeletedAt == 0))
+                .OrderByDescending(m => m.Id).Take(n).ToList();
+            foreach (MessageRec m in victims)
+            {
+                var conv = new ConversationRec { Id = m.ConvId, Kind = "channel", Members = s.Members, Owner = s.OwnerId };
+                TombstoneLocked(conv, m);
+            }
+            return victims.Count;
         }
 
         /// <summary>Remove a member (caller holds _gate); the server always has its owner, who can't be removed here.</summary>
@@ -141,8 +180,8 @@ namespace Recharge.Server
             Notify(who, new { type = "server-left", id = s.Id });
         }
 
-        /// <summary>The audit log and the ban list, newest first; moderators only.</summary>
-        public object ModerationLog(string meName, string id)
+        /// <summary>The audit log (optionally only one action) and the ban list, newest first; moderators only.</summary>
+        public object ModerationLog(string meName, string id, string? action = null)
         {
             lock (_gate)
             {
@@ -151,7 +190,7 @@ namespace Recharge.Server
                 if (!IsModerator(s, me)) throw new SocialException(403, "Only moderators can see the moderation log.");
                 return new
                 {
-                    log = _modLog.Items.Values.Where(r => r.ServerId == s.Id).OrderByDescending(r => r.Ts).Take(ModLogKeep)
+                    log = _modLog.Items.Values.Where(r => r.ServerId == s.Id && (string.IsNullOrEmpty(action) || r.Action == action)).OrderByDescending(r => r.Ts).Take(ModLogKeep)
                         .Select(r => (object)new { id = r.Id, action = r.Action, target = Display(r.Target), by = Display(r.By), reason = r.Reason, until = r.Until, ts = r.Ts }).ToList(),
                     bans = _modStates.Items.Values.Where(m => m.ServerId == s.Id && m.Banned)
                         .Select(m => (object)new { username = Display(m.UserId), reason = m.Reason }).ToList(),

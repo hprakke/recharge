@@ -279,6 +279,7 @@ namespace Recharge.Server
                     if ((card.Name ?? "").Length > 80) throw new SocialException(400, "A card name is too long.");
                     card.Name = CleanText(card.Name);
                 }
+                body = ApplyChannelRules(me, convId, body);
                 _messageLimit.Hit(me, "You are sending messages too fast.");
                 long reply = replyTo > 0 && ListOf(convId).Any(x => x.Id == replyTo) ? replyTo : 0;
                 var m = new MessageRec { Id = ++_lastMessageId, From = me, To = to, Text = body, Card = card, Ts = Now(), Cid = cid, ConvId = convId, ReplyTo = reply, Media = files };
@@ -337,6 +338,8 @@ namespace Recharge.Server
                 string body = CleanText(text);
                 if (body.Length == 0) throw new SocialException(400, "A message can't be empty.");
                 if (body.Length > _o.MaxMessageChars) throw new SocialException(400, "That message is too long (" + _o.MaxMessageChars + " characters at most).");
+                (ServerRec? srv, _) = ChannelContext(convId);
+                if (srv is not null) body = FilterText(srv, body);
                 _messageLimit.Hit(me, "You are sending messages too fast.");
                 m.Text = body;
                 m.EditedAt = Now();
@@ -360,17 +363,24 @@ namespace Recharge.Server
                 bool modDelete = Norm(m.From) != me && CanModerateChannelMessage(me, convId, Norm(m.From));
                 if (Norm(m.From) != me && !modDelete) throw new SocialException(403, "You can only delete your own messages.");
                 if (modDelete) LogModeration(ChannelServerId(convId), "delete", Norm(m.From), me, "message " + m.Id, 0);
-                m.DeletedAt = Now();
-                m.Text = "";
-                m.Card = null;
-                m.Media = new();
-                m.Reactions = new Dictionary<string, List<string>>();
-                _messages.Put(m.Id.ToString(CultureInfo.InvariantCulture), m);
-                var payload = new { type = "delete", convId, messageId = m.Id, deletedAt = m.DeletedAt };
-                foreach (string member in c.Members.Distinct())
-                    Notify(member, payload);
-                return payload;
+                return TombstoneLocked(c, m);
             }
+        }
+
+        /// <summary>Clear a message to a tombstone, drop any pin on it and tell every member (caller holds _gate).</summary>
+        private object TombstoneLocked(ConversationRec c, MessageRec m)
+        {
+            m.DeletedAt = Now();
+            m.Text = "";
+            m.Card = null;
+            m.Media = new();
+            m.Reactions = new Dictionary<string, List<string>>();
+            _messages.Put(m.Id.ToString(CultureInfo.InvariantCulture), m);
+            if (DropPin(c.Id, m.Id) && _servers.TryGet(ChannelServerId(c.Id), out ServerRec? s)) PushServer(s);
+            var payload = new { type = "delete", convId = c.Id, messageId = m.Id, deletedAt = m.DeletedAt };
+            foreach (string member in c.Members.Distinct())
+                Notify(member, payload);
+            return payload;
         }
 
         public object MarkRead(string meName, string convId, long upTo)

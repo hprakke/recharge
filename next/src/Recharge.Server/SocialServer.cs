@@ -67,6 +67,7 @@ namespace Recharge.Server
         private readonly RateLimiter _voiceLimit;
         private readonly CloudflareVoiceClient _voiceApi;
         private Task _accept = Task.CompletedTask;
+        private DateTimeOffset _started;
         private Timer? _reaper;
         private int _nextConn;
 
@@ -96,6 +97,7 @@ namespace Recharge.Server
                 probe.Stop();
             }
             Port = port;
+            _started = _o.Clock();
             _listener.Prefixes.Add("http://" + _o.Host + ":" + port + "/");
             _listener.Start();
             _accept = Task.Run(AcceptLoop);
@@ -334,6 +336,15 @@ namespace Recharge.Server
             return Service.Remember(real);
         }
 
+        /// <summary>V5: liveness plus uptime and coarse counts (no names). Public, like before.</summary>
+        private object Health()
+        {
+            int sockets, users;
+            lock (_connLock) { users = _conns.Count; sockets = _conns.Values.Sum(l => l.Count); }
+            long uptime = Math.Max(0, (long)(_o.Clock() - _started).TotalSeconds);
+            return new { ok = true, uptimeSeconds = uptime, started = _started.ToUnixTimeMilliseconds(), connectedUsers = users, connections = sockets, counts = Service.Stats() };
+        }
+
         private async Task Route(HttpListenerContext ctx)
         {
             HttpListenerRequest req = ctx.Request;
@@ -342,7 +353,7 @@ namespace Recharge.Server
 
             if (seg.Length == 2 && seg[0] == "api" && seg[1] == "health" && method == "GET")
             {
-                await Reply(ctx, 200, new { ok = true }).ConfigureAwait(false);
+                await Reply(ctx, 200, Health()).ConfigureAwait(false);
                 return;
             }
             if (seg.Length == 4 && seg[0] == "api" && seg[1] == "shares" && seg[2] == "link" && method == "GET")
@@ -457,7 +468,13 @@ namespace Recharge.Server
                     result = await Conversations(method, seg, me, body, req).ConfigureAwait(false);
                     break;
                 case "servers":
-                    result = await Servers(method, seg, me, body).ConfigureAwait(false);
+                    result = await Servers(method, seg, me, body, req).ConfigureAwait(false);
+                    break;
+                case "invites" when seg.Length == 3 && method == "GET":
+                    result = Service.InvitePreview(me, seg[2]);
+                    break;
+                case "invites" when seg.Length == 4 && seg[3] == "join" && method == "POST":
+                    result = Service.JoinByInvite(me, seg[2]);
                     break;
                 case "emojis":
                     result = Emojis(method, seg, me, body, user.Admin);
@@ -601,6 +618,7 @@ namespace Recharge.Server
         private async Task<object> Conversations(string method, string[] seg, string me, JsonElement body, HttpListenerRequest req)
         {
             if (seg.Length == 2 && method == "GET") return Service.Conversations(me);
+            if (seg.Length == 3 && seg[2] == "read-all" && method == "POST") return Service.MarkAllRead(me);
             if (seg.Length == 2 && method == "POST")
             {
                 var others = new List<string>();
@@ -620,6 +638,15 @@ namespace Recharge.Server
                 }
                 if (seg[3] == "messages" && method == "POST") return Service.Send(me, id, Str(body, "text"), CardOf(body), Str(body, "cid"), Num(body, "replyTo"), StrList(body, "media").ToArray());
                 if (seg[3] == "read" && method == "POST") return Service.MarkRead(me, id, Num(body, "upTo"));
+                if (seg[3] == "typing" && method == "POST") return Service.Typing(me, id);
+                if (seg[3] == "search" && method == "GET")
+                {
+                    long.TryParse(req.QueryString["before"], NumberStyles.None, CultureInfo.InvariantCulture, out long before);
+                    int limit = int.TryParse(req.QueryString["limit"], NumberStyles.None, CultureInfo.InvariantCulture, out int l) ? l : 25;
+                    return Service.Search(me, id, req.QueryString["q"], before, limit);
+                }
+                if (seg[3] == "pins" && method == "GET") return Service.Pins(me, id);
+                if (seg[3] == "pins" && method == "POST") return Service.SetPinned(me, id, Num(body, "messageId"), true);
                 if (seg[3] == "profile" && method == "PATCH")
                     return Service.SetGroupProfile(me, id, Str(body, "name"), Str(body, "color"), Str(body, "avatar"));
                 if (seg[3] == "name" && method == "POST") return Service.RenameGroup(me, id, Str(body, "name"));
@@ -636,10 +663,17 @@ namespace Recharge.Server
                 return Service.Delete(me, await ConvId(me, seg[2]).ConfigureAwait(false), midDelete);
             if (seg.Length == 5 && seg[3] == "members" && method == "DELETE")
                 return Service.RemoveMember(me, await ConvId(me, seg[2]).ConfigureAwait(false), await Resolve(seg[4]).ConfigureAwait(false));
+            if (seg.Length == 5 && seg[3] == "pins" && method == "DELETE" &&
+                long.TryParse(seg[4], NumberStyles.None, CultureInfo.InvariantCulture, out long midPin))
+                return Service.SetPinned(me, await ConvId(me, seg[2]).ConfigureAwait(false), midPin, false);
             throw new SocialException(404, "Not found.");
         }
 
-        private async Task<object> Servers(string method, string[] seg, string me, JsonElement body)
+        /// <summary>A string array field, or null when the body doesn't carry it (so "leave alone" differs from "clear").</summary>
+        private static List<string>? StrListOrNull(JsonElement body, string name) =>
+            body.ValueKind == JsonValueKind.Object && body.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.Array ? StrList(body, name) : null;
+
+        private async Task<object> Servers(string method, string[] seg, string me, JsonElement body, HttpListenerRequest req)
         {
             if (seg.Length == 2 && method == "GET") return Service.Servers(me);
             if (seg.Length == 2 && method == "POST") return Service.CreateServer(me, Str(body, "name"));
@@ -647,7 +681,7 @@ namespace Recharge.Server
             if (seg.Length == 4 && seg[3] == "channels" && method == "POST")
                 return Service.CreateChannel(me, seg[2], Str(body, "name"), Str(body, "kind"), Str(body, "categoryId"));
             if (seg.Length == 5 && seg[3] == "channels" && method == "PATCH")
-                return Service.UpdateChannel(me, seg[2], seg[4], Str(body, "name"), Str(body, "topic"), Int(body, "position"), Str(body, "categoryId"));
+                return Service.UpdateChannel(me, seg[2], seg[4], Str(body, "name"), Str(body, "topic"), Int(body, "position"), Str(body, "categoryId"), Int(body, "slowMode"), Flag(body, "announce"));
             if (seg.Length == 5 && seg[3] == "channels" && method == "DELETE")
                 return Service.DeleteChannel(me, seg[2], seg[4]);
             // categories
@@ -673,9 +707,19 @@ namespace Recharge.Server
                 return Service.RemoveServerEmoji(me, seg[2], seg[4]);
             // #27 moderation: POST {action: kick|ban|unban|timeout, username, reason, minutes}; GET the log + ban list
             if (seg.Length == 4 && seg[3] == "moderation" && method == "POST")
-                return Service.Moderate(me, seg[2], Str(body, "action") ?? "", await Resolve(Str(body, "username")).ConfigureAwait(false), Str(body, "reason"), Int(body, "minutes") ?? 0);
+                return Service.Moderate(me, seg[2], Str(body, "action") ?? "", await Resolve(Str(body, "username")).ConfigureAwait(false), Str(body, "reason"), Int(body, "minutes") ?? 0, Int(body, "count") ?? 0);
             if (seg.Length == 4 && seg[3] == "moderation" && method == "GET")
-                return Service.ModerationLog(me, seg[2]);
+                return Service.ModerationLog(me, seg[2], req.QueryString["action"]);
+            // word filter (moderators): PUT {words?: [...], mode?: "block"|"mask"}
+            if (seg.Length == 4 && seg[3] == "filter" && (method == "PUT" || method == "PATCH"))
+                return Service.SetWordFilter(me, seg[2], StrListOrNull(body, "words"), Str(body, "mode"));
+            // invites (moderators): POST {expiresIn (seconds, 0 = never), maxUses (0 = unlimited)}; GET the live ones; DELETE one
+            if (seg.Length == 4 && seg[3] == "invites" && method == "POST")
+                return Service.CreateInvite(me, seg[2], Num(body, "expiresIn"), Int(body, "maxUses") ?? 0);
+            if (seg.Length == 4 && seg[3] == "invites" && method == "GET")
+                return Service.Invites(me, seg[2]);
+            if (seg.Length == 5 && seg[3] == "invites" && method == "DELETE")
+                return Service.RevokeInvite(me, seg[2], seg[4]);
             if (seg.Length == 4 && seg[3] == "members" && method == "POST")
                 return Service.AddServerMember(me, seg[2], await Resolve(Str(body, "username")).ConfigureAwait(false));
             if (seg.Length == 6 && seg[3] == "members" && seg[5] == "roles" && method == "PUT")
@@ -1082,6 +1126,12 @@ namespace Recharge.Server
                         Send(conn, new { type = "sent", @ref = reference, message = sent });
                         break;
                     }
+                    case "typing":
+                    {
+                        string convId = await ConvId(user.Username, Str(msg, "convId") ?? Str(msg, "conv") ?? "").ConfigureAwait(false);
+                        Service.Typing(user.Username, convId);
+                        break;
+                    }
                     case "voice.join":
                         VoiceJoin(conn, user, msg, reference);
                         break;
@@ -1107,7 +1157,9 @@ namespace Recharge.Server
             }
             catch (SocialException e)
             {
-                Send(conn, new { type = "error", @ref = reference, status = e.Status, error = e.Message });
+                // V1: a rate limit (or slow mode) says how long to wait, like the HTTP replies' retry_after
+                if (e.RetryAfter > 0) Send(conn, new { type = "error", @ref = reference, status = e.Status, error = e.Message, retryAfter = e.RetryAfter });
+                else Send(conn, new { type = "error", @ref = reference, status = e.Status, error = e.Message });
             }
         }
     }

@@ -83,6 +83,22 @@ namespace Recharge.Server
         public string OwnerId { get; set; } = "";
         public string[] Members { get; set; } = Array.Empty<string>();
         public long Created { get; set; }
+        /// <summary>Lower-case words/phrases moderators don't allow in this server's channels. Old rows read as none.</summary>
+        public string[] FilterWords { get; set; } = Array.Empty<string>();
+        /// <summary>"block" refuses a matching message; "mask" stars the match out. Old rows read as "block".</summary>
+        public string FilterMode { get; set; } = "block";
+    }
+
+    /// <summary>An invite code to a server; keyed by code. Expires 0 never runs out; MaxUses 0 is unlimited.</summary>
+    public sealed class InviteRec
+    {
+        public string Code { get; set; } = "";
+        public string ServerId { get; set; } = "";
+        public string By { get; set; } = "";
+        public long Created { get; set; }
+        public long Expires { get; set; }
+        public int MaxUses { get; set; }
+        public int Uses { get; set; }
     }
 
     /// <summary>A channel in a server; text channel ids double as conversation ids, voice channels are call rooms.</summary>
@@ -98,6 +114,12 @@ namespace Recharge.Server
         /// <summary>The category this channel sits under, or "" for the uncategorised group. Old rows read as "".</summary>
         public string CategoryId { get; set; } = "";
         public long Created { get; set; }
+        /// <summary>Slow mode: seconds a member waits between messages here (moderators are exempt); 0 is off.</summary>
+        public int SlowModeSeconds { get; set; }
+        /// <summary>An announcement channel: everyone reads, only moderators post.</summary>
+        public bool Announce { get; set; }
+        /// <summary>Pinned message ids, oldest pin first.</summary>
+        public List<long> Pins { get; set; } = new();
     }
 
     /// <summary>A named, ordered group of channels within a server (Discord-style category).</summary>
