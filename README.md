@@ -1,3 +1,5 @@
+Hello juke31123(discord: @juke1) here could you pls contact me or SumDumIdiut(@flippedabit) on discord.
+
 # Recharge
 
 A mod manager for **IGTAP** (*an Incremental Game That's Also a Platformer*). Recharge finds your game install, installs and manages mods, maps and skins, and keeps itself up to date - on Windows and Linux.
