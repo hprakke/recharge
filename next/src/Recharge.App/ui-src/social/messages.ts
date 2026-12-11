@@ -16,16 +16,25 @@ import { hubAuthor } from '../community/hubUsers.js';
 import { isVideoPath, libraryRoute, profileRoute } from '../community/format.js';
 import { imagePicker } from '../community/forms.js';
 import type { View } from '../community/forum.js';
-import { socialMediaSrc, loadSocialBase, SocialError, createChannel, createServer, deleteChannel, deleteMessage, editMessage, listEmojis, myArsenal, listServers, react, renameChannel, renameServer, setGroupProfile, socialJson, uploadChatMedia, userPath, createCategory, updateCategory, deleteCategory, createRole, updateRole, deleteRole, setMemberRoles, moderate, moderationLog, type ModAction, listServerEmojis, addServerEmoji, removeServerEmoji, type ServerEmoji } from './api.js';
+import { selectControl } from '../components/select.js';
+import { socialMediaSrc, loadSocialBase, SocialError, createChannel, createServer, deleteChannel, deleteMessage, editMessage, listEmojis, myArsenal, listServers, react, renameChannel, renameServer, setGroupProfile, socialJson, uploadChatMedia, userPath, createCategory, updateCategory, deleteCategory, createRole, updateRole, deleteRole, setMemberRoles, moderate, moderationLog, type ModAction, listServerEmojis, addServerEmoji, removeServerEmoji, type ServerEmoji,
+  setWordFilter, createInvite, listInvites, revokeInvite, previewInvite, joinInvite, searchConversation, sendTyping, markAllRead, listPins, setPinned } from './api.js';
+import {
+  INVITE_EXPIRY_CHOICES, INVITE_USE_CHOICES, MOD_LOG_ACTIONS, SLOW_MODE_CHOICES, TypingTracker, durationLabel, editedTitle, firstUnreadId, fullDate, hitSnippet,
+  inviteSummary, memberCountLabel, mergeHits, parseFilterWords, parseInviteCode, reactionTooltip, relativeStamp, searchThread, shouldPingTyping, typingText, unmutedUnread,
+  unreadBeyondLoaded,
+} from './chatTools.js';
+import { isMuted, onMutes, setMuted } from './mutes.js';
+import { clearAllAlerts } from './messageAlerts.js';
 import { handleDelete, handleEdit, handleReaction, openFeed, type FeedEvent } from './events.js';
 import {
   LIM, cleanText, isConvId, messagesRoute, normalizeConversation, normalizeConversations, normalizeFriends, normalizeMessage, normalizeMessages, normalizeServer,
-  presenceLabel, stateOf, validateGroupName, validateMessage, type Card, type Category, type Channel, type FriendsData, type Member, type ReplyRef, type Role, type Server,
+  presenceLabel, stateOf, validateGroupName, validateMessage, type Card, type Category, type Channel, type FriendsData, type Member, type Message, type ReplyRef, type Role, type Server,
 } from './model.js';
 import {
   Drafts, addPending, applyConversation, applyDelete, applyEdit, applyMessage, applyPresence, applyRead, applyReactions, buildEntries, clock, convIdOf, dmId, filterEntries, findEntry,
   groupThread, isMine, isRetryable, listStamp, mergeThread, newCid, otherMember, pendingMessage, prependOlder, previewOf, removeEntry,
-  removePending, replaceHistory, replyRefOf, replySnippet, setSendState, shouldMarkRead, statusFor, toggleReactionMap, totalUnread, unreadLabel,
+  removePending, replaceHistory, replyRefOf, replySnippet, setSendState, shouldMarkRead, statusFor, toggleReactionMap, unreadLabel,
   type Entry, type ThreadMessage,
 } from './convo.js';
 import { refreshUnread, setUnread } from './unread.js';
@@ -250,6 +259,14 @@ export function messagesView(initialUser?: string): View {
   let deafened = false;
   const speaking = new Set<string>();
   const collapsedCats = new Set<string>();   // server channel categories the user has folded away (key: serverId:kind)
+  const typing = new TypingTracker();          // S7: who is typing where
+  let lastTypingPing = 0;
+  let searchOpen = false;                      // S1: the in-conversation search bar
+  let searchHits: Message[] = [];
+  let searchMore = false;
+  let searchSeq = 0;
+  let searchTimer = 0;
+  let searchState: 'idle' | 'busy' | 'done' | 'error' = 'idle';
 
   const cur = (): Entry | undefined => findEntry(entries, current);
   const isGroup = (): boolean => (cur()?.kind === 'group') || current.startsWith('g:');
@@ -271,7 +288,16 @@ export function messagesView(initialUser?: string): View {
   const newBtn = button('New group', { kind: 'secondary', icon: 'plus', onClick: () => newGroup() });
   newBtn.classList.add('conv-new');
   const listItems = h('div', { className: 'conv-items' });
-  listHead.append(h('div', { className: 'conv-titlebar' }, h('h2', { className: 'conv-title', text: 'Messages' }), newBtn), searchBox);
+  // S10: everything read at once
+  const readAllBtn = iconButton('Mark all as read', icon('check', 16), () => {
+    markAllRead().then(() => {
+      entries = entries.map((e) => (e.unread > 0 ? { ...e, unread: 0 } : e));
+      readSent = Math.max(readSent, ...thread.map((m) => m.id));
+      paintList(); syncUnread(); clearAllAlerts();
+      toast('Everything is marked as read.', 'success');
+    }).catch((x) => toast('Could not mark everything read: ' + describeError(x), 'error'));
+  }, 'conv-readall');
+  listHead.append(h('div', { className: 'conv-titlebar' }, h('h2', { className: 'conv-title', text: 'Messages' }), h('div', { className: 'conv-title-actions' }, readAllBtn, newBtn)), searchBox);
   listBox.append(listHead, listItems);
   const channelHead = h('div', { className: 'conv-top channel-top' });
   const channelItems = h('div', { className: 'conv-items channel-items' });
@@ -302,7 +328,19 @@ export function messagesView(initialUser?: string): View {
   const pictures = imagePicker(4, [], true);   // images + one video, checked by validateImages in error()
   const mediaBox = h('div', { className: 'composer-media' }, pictures.element);
   const composer = h('form', { className: 'composer' }, replyBar, mediaBox, h('div', { className: 'composer-line' }, area, emoji.button, inviteBtn, sendBtn), h('div', { className: 'composer-row' }, error, count));
-  const threadBox = h('div', { className: 'thread-box' }, threadEl, jump);
+  // S9: a bar that takes you to the first message you haven't read (loading older history when it's further back)
+  const unreadBar = h('button', { className: 'jump-unread', attrs: { type: 'button' }, hidden: true });
+  unreadBar.append(icon('chevron-left', 14), h('span', { className: 'jump-unread-text', text: 'Jump to first unread' }));
+  const threadBox = h('div', { className: 'thread-box' }, unreadBar, threadEl, jump);
+  // S7: "Ann and Bob are typing…"
+  const typingLine = h('div', { className: 'typing-line dim', attrs: { 'aria-live': 'polite' } });
+  // S20: what members see instead of the composer in an announcement channel
+  const announceNote = h('div', { className: 'composer-locked dim' }, icon('bell', 16), h('span', { text: 'Only moderators can post in this announcement channel.' }));
+  // S1: search inside the open conversation
+  const searchInput = h('input', { className: 'input thread-search-input', attrs: { type: 'search', placeholder: 'Search this conversation', 'aria-label': 'Search this conversation', maxlength: '100', autocomplete: 'off' } });
+  const searchResults = h('div', { className: 'thread-search-results', attrs: { role: 'list' } });
+  const searchPanel = h('div', { className: 'thread-search', hidden: true }, h('div', { className: 'thread-search-bar' }, icon('search', 16), searchInput,
+    iconButton('Close search', icon('x', 16), () => closeSearch(), 'thread-search-close')), searchResults);
   const voiceNotice = h('p', { className: 'voice-notice', attrs: { role: 'status' }, hidden: true });
   const voiceTiles = h('div', { className: 'voice-tiles' });
   const voiceControls = h('div', { className: 'voice-controls' });
@@ -337,7 +375,7 @@ export function messagesView(initialUser?: string): View {
       const on = s.id === activeServerId;
       const btn = h('button', {
         className: 'rail-btn rail-server' + (on ? ' is-on' : ''),
-        attrs: { type: 'button', title: s.name, 'aria-label': s.name, 'aria-current': on ? 'true' : 'false' },
+        attrs: { type: 'button', title: s.name + ' · ' + memberCountLabel(s.memberCount ?? s.members.length), 'aria-label': s.name + ', ' + memberCountLabel(s.memberCount ?? s.members.length), 'aria-current': on ? 'true' : 'false' },
       });
       btn.appendChild(serverTile(s));
       btn.addEventListener('click', () => selectServer(s.id));
@@ -350,6 +388,10 @@ export function messagesView(initialUser?: string): View {
     add.append(icon('plus', 22), h('span', { className: 'rail-label', text: 'New server' }));
     add.addEventListener('click', () => newServer());
     rail.appendChild(add);
+    const joinBtn = h('button', { className: 'rail-btn rail-add rail-join', attrs: { type: 'button', title: 'Join a server with an invite code', 'aria-label': 'Join a server with an invite code' } });
+    joinBtn.append(icon('users', 20), h('span', { className: 'rail-label', text: 'Join' }));
+    joinBtn.addEventListener('click', () => joinWithInvite());
+    rail.appendChild(joinBtn);
   }
 
   function paintChannels(): void {
@@ -369,21 +411,32 @@ export function messagesView(initialUser?: string): View {
         iconButton('New category', icon('plus', 16), () => newCategory(s), 'channel-head-btn'),
         iconButton('Server settings', icon('settings', 16), () => openServerSettings(s), 'channel-head-btn'),
       );
-      if (s.moderate) actions.append(iconButton('Moderation log', icon('shield', 16), () => openModLog(s), 'channel-head-btn'));
+      if (s.moderate) actions.append(
+        iconButton('Invite people', icon('users', 16), () => openInvites(s), 'channel-head-btn'),
+        iconButton('Moderation log', icon('shield', 16), () => openModLog(s), 'channel-head-btn'));
       title.appendChild(actions);
     }
-    channelHead.append(title, h('div', { className: 'channel-sub dim', text: s.members.length + (s.members.length === 1 ? ' member' : ' members') }));
+    channelHead.append(title, h('div', { className: 'channel-sub dim', text: memberCountLabel(s.memberCount ?? s.members.length) }));
+    // V8: your own warnings here, newest first (the reason is on hover)
+    const warns = s.warnings || [];
+    if (warns.length) {
+      const w = h('div', { className: 'channel-warning', attrs: { role: 'note' }, title: warns.map((x) => fullDate(x.ts) + ': ' + x.reason).join('\n') },
+        icon('alert', 14), h('span', { text: (warns.length === 1 ? 'A moderator warned you: ' : warns.length + ' warnings. Latest: ') + warns[0].reason }));
+      channelHead.appendChild(w);
+    }
 
     const channelRow = (ch: Channel): void => {
       const on = ch.id === current;
       const voiceCh = ch.kind === 'voice';
       const row = h('button', {
         className: 'channel-item' + (on ? ' is-on' : '') + (voiceCh ? ' is-voice' : ''),
-        attrs: { type: 'button', 'aria-current': on ? 'true' : 'false', title: ch.topic || (voiceCh ? 'Voice: ' : '#') + ch.name },
+        attrs: { type: 'button', 'aria-current': on ? 'true' : 'false', title: (ch.topic || (voiceCh ? 'Voice: ' : '#') + ch.name) + (ch.slowMode ? '\nSlow mode: ' + durationLabel(ch.slowMode) : '') + (ch.announce ? '\nAnnouncements' : '') },
       });
-      row.append(h('span', { className: 'channel-hash dim' }, voiceCh ? icon('lobbies', 18) : h('span', { text: '#' })), h('span', { className: 'channel-name', text: ch.name }));
+      row.append(h('span', { className: 'channel-hash dim' }, voiceCh ? icon('lobbies', 18) : ch.announce ? icon('bell', 16) : h('span', { text: '#' })), h('span', { className: 'channel-name', text: ch.name }));
+      if (ch.slowMode) row.appendChild(h('span', { className: 'channel-slow dim', title: 'Slow mode: ' + durationLabel(ch.slowMode) }, icon('clock', 13)));
+      if (isMuted(ch.id)) row.appendChild(h('span', { className: 'channel-muted dim', title: 'Muted' }, icon('bell', 12)));
       row.addEventListener('click', () => void selectChannel(s, ch));
-      if (manage) row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); openChannelMenu(s, ch, ev.clientX, ev.clientY); });
+      if (manage || (s.moderate && !voiceCh)) row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); openChannelMenu(s, ch, ev.clientX, ev.clientY); });
       channelItems.appendChild(row);
       // Discord shows who is connected beneath a voice channel; we know the roster for the room we're in.
       if (voiceCh && voiceState && voiceState.convId === ch.id && voiceState.members.length) {
@@ -563,15 +616,19 @@ export function messagesView(initialUser?: string): View {
   function newChannelDialog(s: Server, categoryId = '', defaultKind: 'text' | 'voice' = 'text'): void {
     const input = h('input', { className: 'input', attrs: { type: 'text', placeholder: 'Channel name', 'aria-label': 'Channel name', maxlength: '60', autocomplete: 'off' } });
     const err = h('p', { className: 'form-error', attrs: { role: 'alert' }, hidden: true });
-    let kind: 'text' | 'voice' = defaultKind;
+    let kind: 'text' | 'voice' | 'announcement' = defaultKind;
     const textBtn = h('button', { className: 'seg' + (defaultKind === 'text' ? ' is-on' : ''), attrs: { type: 'button' } }, icon('forum', 16), h('span', { text: 'Text' }));
+    const newsBtn = h('button', { className: 'seg', attrs: { type: 'button', title: 'Everyone reads; only moderators post' } }, icon('bell', 16), h('span', { text: 'Announcement' }));
     const voiceBtn = h('button', { className: 'seg' + (defaultKind === 'voice' ? ' is-on' : ''), attrs: { type: 'button' } }, icon('lobbies', 16), h('span', { text: 'Voice' }));
-    const pick = (k: 'text' | 'voice'): void => { kind = k; textBtn.classList.toggle('is-on', k === 'text'); voiceBtn.classList.toggle('is-on', k === 'voice'); };
+    const pick = (k: 'text' | 'voice' | 'announcement'): void => {
+      kind = k; textBtn.classList.toggle('is-on', k === 'text'); newsBtn.classList.toggle('is-on', k === 'announcement'); voiceBtn.classList.toggle('is-on', k === 'voice');
+    };
     textBtn.addEventListener('click', () => pick('text'));
+    newsBtn.addEventListener('click', () => pick('announcement'));
     voiceBtn.addEventListener('click', () => pick('voice'));
     let busy = false;
     const overlay = modal({
-      title: 'New channel', body: h('div', { className: 'group-form' }, h('div', { className: 'channel-kind-seg' }, textBtn, voiceBtn), input, err),
+      title: 'New channel', body: h('div', { className: 'group-form' }, h('div', { className: 'channel-kind-seg' }, textBtn, newsBtn, voiceBtn), input, err),
       actions: [{ label: 'Cancel' }, {
         label: 'Create channel', kind: 'primary',
         onClick: () => {
@@ -681,18 +738,36 @@ export function messagesView(initialUser?: string): View {
       button('1 day', { kind: 'ghost', onClick: () => act('timeout', 1440, 'timed out for a day') }),
       ...(muted ? [button('Lift', { kind: 'secondary', onClick: () => act('timeout', 0, 'timeout lifted') })] : []));
     const removal = h('div', { className: 'mod-row' },
+      button('Warn', { kind: 'secondary', onClick: () => {
+        if (!reason.value.trim()) { err.hidden = false; err.textContent = 'A warning needs a reason: write it above.'; reason.focus(); return; }
+        act('warn', 0, 'warned');
+      } }),
       button('Kick', { kind: 'secondary', onClick: () => act('kick', 0, 'kicked') }),
       button('Ban', { kind: 'danger', onClick: () => act('ban', 0, 'banned') }));
+    // V7: bulk delete their newest messages across this server's channels
+    const purgeCount = selectControl([10, 25, 50, 100].map((n) => ({ value: String(n), label: 'last ' + n })), { value: '25' });
+    const purge = h('div', { className: 'mod-row' },
+      h('span', { className: 'dim', text: 'Delete their messages:' }), purgeCount,
+      button('Delete', { kind: 'danger', onClick: () => {
+        const n = Number((purgeCount.querySelector('select') as HTMLSelectElement).value) || 25;
+        moderate(s.id, 'purge', m.username, reason.value.trim(), 0, n).then((r) => {
+          toast('Deleted ' + (r.removed ?? 0) + ' message(s) by ' + m.username, 'success');
+        }).catch((x) => { err.hidden = false; err.textContent = describeError(x); });
+      } }));
     const body = h('div', { className: 'group-form mod-form' },
-      h('p', { className: 'dim', text: 'Kick removes them (they can be added back). Ban removes them and keeps them out. A timeout stops them sending in this server.' }),
-      reason, timeouts, removal, err);
+      h('p', { className: 'dim', text: 'A warning is logged and shown to them. Kick removes them (they can be added back). Ban removes them and keeps them out. A timeout stops them sending in this server.' }),
+      reason, timeouts, removal, purge, err);
     overlay = modal({ title: 'Moderate ' + m.username, body, actions: [{ label: 'Close' }] });
   }
 
   function openModLog(s: Server): void {
     const body = h('div', { className: 'mod-log' }, h('p', { className: 'dim', text: 'Loading…' }));
+    let action = '';
+    // S18: show one kind of action at a time
+    const filterSel = selectControl(MOD_LOG_ACTIONS, { label: 'Show', value: '', onChange: (v) => { action = v; paint(); } });
+    filterSel.classList.add('mod-log-filter');
     const paint = (): void => {
-      moderationLog(s.id).then((data) => {
+      moderationLog(s.id, action).then((data) => {
         body.replaceChildren();
         body.appendChild(h('h3', { className: 'settings-h', text: 'Banned (' + data.bans.length + ')' }));
         if (!data.bans.length) body.appendChild(h('p', { className: 'dim', text: 'Nobody is banned.' }));
@@ -701,9 +776,12 @@ export function messagesView(initialUser?: string): View {
             h('span', { text: b.username }), h('span', { className: 'dim', text: b.reason }),
             button('Unban', { kind: 'ghost', onClick: () => moderate(s.id, 'unban', b.username).then(paint).catch((x) => toast(describeError(x), 'error')) })));
         }
-        body.appendChild(h('h3', { className: 'settings-h', text: 'Log' }));
-        if (!data.log.length) body.appendChild(h('p', { className: 'dim', text: 'No moderation yet.' }));
-        const VERB: Record<string, string> = { kick: 'kicked', ban: 'banned', unban: 'unbanned', timeout: 'timed out', untimeout: 'lifted the timeout of', delete: 'deleted a message by' };
+        body.appendChild(h('div', { className: 'mod-log-head' }, h('h3', { className: 'settings-h', text: 'Log' }), filterSel));
+        if (!data.log.length) body.appendChild(h('p', { className: 'dim', text: action ? 'Nothing of that kind yet.' : 'No moderation yet.' }));
+        const VERB: Record<string, string> = {
+          kick: 'kicked', ban: 'banned', unban: 'unbanned', timeout: 'timed out', untimeout: 'lifted the timeout of', delete: 'deleted a message by',
+          warn: 'warned', purge: 'bulk-deleted messages by', pin: 'pinned a message by', unpin: 'unpinned a message by', slowmode: 'set slow mode in', filter: 'changed the word filter',
+        };
         for (const e of data.log) {
           const line = h('div', { className: 'mod-log-row' },
             h('span', { className: 'dim mod-log-when', text: new Date(e.ts).toLocaleString() }),
@@ -711,10 +789,107 @@ export function messagesView(initialUser?: string): View {
             e.reason ? h('span', { className: 'dim mod-log-reason', text: '“' + e.reason + '”' }) : h('span'));
           body.appendChild(line);
         }
+        body.appendChild(wordFilterSection(s));
       }).catch((x) => { body.replaceChildren(h('p', { className: 'form-error', text: describeError(x) })); });
     };
     modal({ title: s.name + ' — moderation', body, actions: [{ label: 'Done' }] });
     paint();
+  }
+
+  /** S5: the server's word list and what happens to a match (moderators). */
+  function wordFilterSection(s0: Server): HTMLElement {
+    const s = servers.find((x) => x.id === s0.id) || s0;
+    const f = s.filter || { words: [], mode: 'block' as const };
+    const words = h('textarea', { className: 'input textarea', attrs: { rows: '3', placeholder: 'One word or phrase per line (or comma separated)', 'aria-label': 'Filtered words', spellcheck: 'false' } });
+    words.value = f.words.join('\n');
+    const mode = selectControl([{ value: 'block', label: 'Refuse the message' }, { value: 'mask', label: 'Star the word out' }], { label: 'When a message matches', value: f.mode });
+    const msg = h('p', { className: 'dim', attrs: { role: 'status' } });
+    const save = button('Save filter', { kind: 'primary', onClick: () => {
+      const list = parseFilterWords(words.value);
+      const m = (mode.querySelector('select') as HTMLSelectElement).value === 'mask' ? 'mask' : 'block';
+      setWordFilter(s.id, list, m).then(() => { msg.textContent = list.length ? 'Saved: ' + list.length + ' filtered.' : 'Saved: the filter is off.'; })
+        .catch((x) => { msg.textContent = describeError(x); });
+    } });
+    return h('section', { className: 'mod-filter' }, h('h3', { className: 'settings-h', text: 'Word filter' }),
+      h('p', { className: 'dim', text: 'Whole words, ignoring case, in every channel of this server. Applies to everyone, moderators too.' }), words, mode, h('div', { className: 'settings-row' }, save, msg));
+  }
+
+  /** S13 / V9: make invite codes with an expiry and a use limit, and see or revoke the live ones (moderators). */
+  function openInvites(s: Server): void {
+    const expiry = selectControl(INVITE_EXPIRY_CHOICES.map((c) => ({ value: String(c.value), label: c.label })), { label: 'Expires after', value: '86400' });
+    const uses = selectControl(INVITE_USE_CHOICES.map((c) => ({ value: String(c.value), label: c.label })), { label: 'Max uses', value: '0' });
+    const made = h('div', { className: 'invite-made', hidden: true });
+    const listBoxEl = h('div', { className: 'invite-list' }, h('p', { className: 'dim', text: 'Loading…' }));
+    const err = h('p', { className: 'form-error', attrs: { role: 'alert' }, hidden: true });
+    const pick = (el: HTMLElement): number => Number((el.querySelector('select') as HTMLSelectElement).value) || 0;
+    const refresh = (): void => {
+      listInvites(s.id).then((list) => {
+        listBoxEl.replaceChildren();
+        if (!list.length) { listBoxEl.appendChild(h('p', { className: 'dim', text: 'No live invites.' })); return; }
+        for (const inv of list) {
+          listBoxEl.appendChild(h('div', { className: 'settings-list-row invite-row' },
+            h('code', { className: 'invite-code', text: inv.code }),
+            h('span', { className: 'dim', text: inviteSummary(inv) + ' · by ' + inv.by }),
+            button('Revoke', { kind: 'ghost', onClick: () => revokeInvite(s.id, inv.code).then(refresh).catch((x) => toast(describeError(x), 'error')) })));
+        }
+      }).catch((x) => { listBoxEl.replaceChildren(h('p', { className: 'form-error', text: describeError(x) })); });
+    };
+    const create = button('Create invite', { kind: 'primary', icon: 'plus', onClick: () => {
+      err.hidden = true;
+      createInvite(s.id, pick(expiry), pick(uses)).then((inv) => {
+        made.hidden = false;
+        const copy = button('Copy', { kind: 'secondary', onClick: () => {
+          void navigator.clipboard?.writeText(inv.code).then(() => toast('Invite code copied.', 'success'), () => toast('Copy failed: select the code instead.', 'error'));
+        } });
+        made.replaceChildren(h('span', { className: 'dim', text: 'Share this code: ' }), h('code', { className: 'invite-code is-new', text: inv.code }), copy,
+          h('span', { className: 'dim', text: inviteSummary(inv) }));
+        refresh();
+      }).catch((x) => { err.hidden = false; err.textContent = describeError(x); });
+    } });
+    const body = h('div', { className: 'group-form invites-form' },
+      h('p', { className: 'dim', text: 'People join with the code from the Join button on the server rail.' }),
+      h('div', { className: 'settings-row' }, expiry, uses, create), made, err,
+      h('h3', { className: 'settings-h', text: 'Live invites' }), listBoxEl);
+    modal({ title: 'Invite people to ' + s.name, body, actions: [{ label: 'Done' }] });
+    refresh();
+  }
+
+  function joinWithInvite(): void {
+    const input = h('input', { className: 'input', attrs: { type: 'text', placeholder: 'Invite code', 'aria-label': 'Invite code', maxlength: '80', autocomplete: 'off', spellcheck: 'false' } });
+    const info = h('p', { className: 'dim', attrs: { role: 'status' } });
+    const err = h('p', { className: 'form-error', attrs: { role: 'alert' }, hidden: true });
+    let timer = 0;
+    input.addEventListener('input', () => {
+      window.clearTimeout(timer);
+      info.textContent = '';
+      const code = parseInviteCode(input.value);
+      if (!code) return;
+      timer = window.setTimeout(() => {
+        previewInvite(code).then((p) => { if (parseInviteCode(input.value) === code) info.textContent = p.name + ' · ' + memberCountLabel(p.memberCount) + (p.member ? ' · you are already in it' : ''); })
+          .catch((x) => { if (parseInviteCode(input.value) === code) info.textContent = describeError(x); });
+      }, 250);
+    });
+    let busy = false;
+    const overlay = modal({
+      title: 'Join a server', body: h('div', { className: 'group-form' }, input, info, err),
+      actions: [{ label: 'Cancel' }, {
+        label: 'Join', kind: 'primary',
+        onClick: () => {
+          const code = parseInviteCode(input.value);
+          if (!code) { err.hidden = false; err.textContent = 'That doesn\'t look like an invite code.'; return false; }
+          if (busy) return false;
+          busy = true;
+          joinInvite(code).then((srv) => {
+            closeModal(overlay);
+            mergeServer(srv);
+            selectServer(srv.id);
+            toast('Welcome to ' + srv.name + '.', 'success');
+          }).catch((x) => { busy = false; err.hidden = false; err.textContent = describeError(x); });
+          return false;
+        },
+      }],
+    });
+    input.focus();
   }
 
   function editRole(s: Server, role: Role | null, done: () => void): void {
@@ -880,10 +1055,45 @@ export function messagesView(initialUser?: string): View {
   }
 
   function openChannelMenu(s: Server, ch: Channel, x: number, y: number): void {
-    contextMenu(x, y, [
-      { label: 'Rename channel', run: () => renameChannelDialog(s, ch) },
-      { label: 'Delete channel', run: () => removeChannel(s, ch), danger: true },
-    ]);
+    const items: { label: string; run: () => void; danger?: boolean }[] = [];
+    const text = ch.kind !== 'voice';
+    if (s.manage) items.push({ label: 'Rename channel', run: () => renameChannelDialog(s, ch) });
+    if (s.manage && text) items.push({ label: 'Edit topic', run: () => topicDialog(s, ch) });
+    if (s.manage && text) items.push({ label: ch.announce ? 'Make a normal channel' : 'Make an announcement channel', run: () => saveChannel(s, ch, { announce: !ch.announce }) });
+    if (s.moderate && text) items.push({ label: 'Slow mode' + (ch.slowMode ? ' (' + durationLabel(ch.slowMode) + ')' : '') + '…', run: () => slowModeDialog(s, ch) });
+    if (s.manage) items.push({ label: 'Delete channel', run: () => removeChannel(s, ch), danger: true });
+    if (items.length) contextMenu(x, y, items);
+  }
+
+  /** Save a channel change and fold the answer back into the server we hold. */
+  function saveChannel(s: Server, ch: Channel, patch: { topic?: string; slowMode?: number; announce?: boolean }): Promise<void> {
+    return renameChannel(s.id, ch.id, patch).then((updated) => {
+      const fresh = servers.find((x) => x.id === s.id);
+      if (!fresh) return;
+      mergeServer({ ...fresh, channels: fresh.channels.map((c) => (c.id === updated.id ? updated : c)) });
+      paintList();
+      if (current === updated.id) paintPane();
+    }).catch((x) => { toast('Could not save the channel: ' + describeError(x), 'error'); });
+  }
+
+  /** V3: the topic shows under the channel name. */
+  function topicDialog(s: Server, ch: Channel): void {
+    const input = h('textarea', { className: 'input textarea', attrs: { rows: '3', maxlength: '280', placeholder: 'What this channel is for', 'aria-label': 'Channel topic' } });
+    input.value = ch.topic;
+    modal({
+      title: 'Topic of #' + ch.name, body: h('div', { className: 'group-form' }, input, h('p', { className: 'dim', text: '280 characters at most. Leave it empty to clear it.' })),
+      actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', onClick: () => { void saveChannel(s, ch, { topic: input.value.trim() }); } }],
+    });
+    input.focus();
+  }
+
+  /** S4: seconds a member waits between messages here; moderators are exempt. */
+  function slowModeDialog(s: Server, ch: Channel): void {
+    const sel = selectControl(SLOW_MODE_CHOICES.map((v) => ({ value: String(v), label: v === 0 ? 'Off' : durationLabel(v) })), { label: 'Members wait between messages', value: String(ch.slowMode || 0) });
+    modal({
+      title: 'Slow mode in #' + ch.name, body: h('div', { className: 'group-form' }, sel, h('p', { className: 'dim', text: 'Moderators are not slowed down.' })),
+      actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', onClick: () => { void saveChannel(s, ch, { slowMode: Number((sel.querySelector('select') as HTMLSelectElement).value) || 0 }); } }],
+    });
   }
 
   function renameChannelDialog(s: Server, ch: Channel): void {
@@ -964,7 +1174,9 @@ export function messagesView(initialUser?: string): View {
       const top = h('div', { className: 'conv-line' }, nameEl, h('span', { className: 'conv-stamp dim', text: e.last ? listStamp(e.last.ts) : '' }));
       const sub = e.kind === 'group' && !e.last ? (e.members.length || 0) + ' members' : previewOf(e.last, me, e.kind === 'group');
       const bottom = h('div', { className: 'conv-line' }, h('span', { className: 'conv-last dim', text: sub }));
-      if (e.unread > 0) bottom.appendChild(h('span', { className: 'conv-badge', text: unreadLabel(e.unread), attrs: { 'aria-label': e.unread + ' unread' } }));
+      const muted = isMuted(e.id);
+      if (muted) top.insertBefore(h('span', { className: 'conv-muted dim', title: 'Muted' }, icon('bell', 12)), top.lastChild);
+      if (e.unread > 0) bottom.appendChild(h('span', { className: 'conv-badge' + (muted ? ' is-muted' : ''), text: unreadLabel(e.unread), attrs: { 'aria-label': e.unread + ' unread' + (muted ? ', muted' : '') } }));
       item.append(rowAvatar(e), h('div', { className: 'conv-text' }, top, bottom));
       item.addEventListener('click', () => void select(e.id, e.name));
       listItems.appendChild(item);
@@ -972,7 +1184,7 @@ export function messagesView(initialUser?: string): View {
   }
 
   function syncUnread(): void {
-    if (loadedList) setUnread(totalUnread(entries));
+    if (loadedList) setUnread(unmutedUnread(entries, isMuted));
   }
 
   // ---- thread header ----
@@ -984,6 +1196,29 @@ export function messagesView(initialUser?: string): View {
     return h('div', { className: 'thread-call-actions' },
       button('Call', { kind: 'ghost', icon: 'phone', title: 'Start an audio call', disabled: busy, onClick: () => startCall('audio') }),
       button('Video call', { kind: 'ghost', icon: 'camera', title: 'Start a video call', disabled: busy, onClick: () => startCall('video') }));
+  }
+
+  /** S1 / S2 / S12: the head's tool buttons (search, pinned messages, mute). */
+  function headTools(): HTMLElement {
+    const box = h('div', { className: 'thread-tools' });
+    const id = current;
+    const search = iconButton(searchOpen ? 'Close search' : 'Search this conversation', icon('search', 16), () => (searchOpen ? closeSearch() : openSearch()), 'thread-tool' + (searchOpen ? ' is-on' : ''));
+    box.appendChild(search);
+    if (isChannel()) {
+      const ch = channelOf(id);
+      const n = ch && ch.pins ? ch.pins.length : 0;
+      const pins = iconButton('Pinned messages' + (n ? ' (' + n + ')' : ''), icon('info', 16), () => openPins(), 'thread-tool');
+      if (n) pins.appendChild(h('span', { className: 'thread-tool-count', text: String(n) }));
+      box.appendChild(pins);
+    }
+    const muted = isMuted(id);
+    const mute = iconButton(muted ? 'Unmute this conversation' : 'Mute this conversation (no alerts)', icon('bell', 16), () => {
+      setMuted(id, !muted);
+      toast(muted ? 'Alerts are back on for this conversation.' : 'Muted: no alerts from this conversation.', 'info');
+    }, 'thread-tool' + (muted ? ' is-muted' : ''));
+    mute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    box.appendChild(mute);
+    return box;
   }
 
   function paintHead(): void {
@@ -1001,10 +1236,11 @@ export function messagesView(initialUser?: string): View {
       headEl.appendChild(h('span', { className: 'channel-hash thread-hash dim' }, voiceCh ? icon('lobbies', 22) : h('span', { text: '#' })));
       headEl.appendChild(h('div', { className: 'thread-who' },
         h('span', { className: 'thread-channel-name', text: name }),
-        h('div', { className: 'social-sub', text: voiceCh
+        h('div', { className: 'social-sub', title: ch && ch.topic ? ch.topic : '', text: voiceCh
           ? (voiceState && voiceState.convId === current ? voiceState.members.length : 0) + ' in voice'
-          : (ch && ch.topic ? ch.topic : (s ? s.name : '')) })));
+          : (ch && ch.topic ? ch.topic : (s ? s.name : '')) + (ch && ch.slowMode ? ' · slow mode ' + durationLabel(ch.slowMode) : '') + (ch && ch.announce ? ' · announcements' : '') })));
       // Channel management lives on the sidebar row's right-click menu now, not here.
+      if (!voiceCh) headEl.appendChild(headTools());
       return;
     }
     if (isGroup()) {
@@ -1024,6 +1260,7 @@ export function messagesView(initialUser?: string): View {
         if (e.members.length > 5) stack.appendChild(h('span', { className: 'member-more', text: '+' + (e.members.length - 5) }));
         headEl.appendChild(stack);
       }
+      headEl.appendChild(headTools());
       headEl.appendChild(callButtons());
       headEl.appendChild(groupMenu(e));
       return;
@@ -1035,7 +1272,156 @@ export function messagesView(initialUser?: string): View {
     text.appendChild(h('a', { className: 'social-name', attrs: { href: profileRoute(name) } }, userName(name, 'thread-name')));
     text.appendChild(h('div', { className: 'social-sub' }, h('span', { className: 'presence-dot is-' + state }), presenceLabel(state, e ? e.detail : '')));
     headEl.appendChild(text);
+    headEl.appendChild(headTools());
     headEl.appendChild(callButtons());
+  }
+
+  // ---- S1 search ----
+  function openSearch(): void {
+    searchOpen = true;
+    searchPanel.hidden = false;
+    paintHead();
+    searchInput.focus();
+    searchInput.select();
+    if (searchInput.value.trim()) runSearch();
+  }
+
+  function closeSearch(): void {
+    searchOpen = false;
+    searchPanel.hidden = true;
+    searchHits = [];
+    searchState = 'idle';
+    window.clearTimeout(searchTimer);
+    searchSeq++;
+    if (current) paintHead();
+  }
+
+  function paintSearch(): void {
+    searchResults.replaceChildren();
+    const q = searchInput.value.trim();
+    if (!q) return;
+    if (searchHits.length === 0) {
+      searchResults.appendChild(h('p', { className: 'dim thread-search-note', text: searchState === 'busy' ? 'Searching…' : searchState === 'error' ? 'Search failed. Showing nothing.' : 'No messages match.' }));
+      return;
+    }
+    searchResults.appendChild(h('p', { className: 'dim thread-search-note', text: searchHits.length + (searchMore ? '+' : '') + (searchHits.length === 1 ? ' match' : ' matches') + (searchState === 'busy' ? ' (searching older…)' : '') }));
+    for (const m of searchHits) {
+      const row = h('button', { className: 'thread-search-hit', attrs: { type: 'button', role: 'listitem' } },
+        h('span', { className: 'thread-search-who', text: m.from }),
+        h('span', { className: 'thread-search-when dim', text: relativeStamp(m.ts), title: fullDate(m.ts) }),
+        h('span', { className: 'thread-search-text', text: hitSnippet(m.text || (m.card ? m.card.name : ''), q) }));
+      row.addEventListener('click', () => void jumpToMessage(m.id));
+      searchResults.appendChild(row);
+    }
+    if (searchMore && searchState !== 'busy') {
+      const more = button('Search older', { kind: 'ghost', onClick: () => runSearch(true) });
+      searchResults.appendChild(more);
+    }
+  }
+
+  /** Local matches show at once; the server then searches the whole history (older pages with `more`). */
+  function runSearch(more = false): void {
+    const q = searchInput.value.trim();
+    const id = current;
+    const mine = ++searchSeq;
+    if (!q || !id) { searchHits = []; searchState = 'idle'; paintSearch(); return; }
+    if (!more) searchHits = searchThread(thread, q);
+    searchState = 'busy';
+    paintSearch();
+    const before = more && searchHits.length ? searchHits[searchHits.length - 1].id : 0;
+    searchConversation(pathKey(cur(), id), q, before).then((r) => {
+      if (disposed || mine !== searchSeq || id !== current) return;
+      searchHits = mergeHits(searchHits, r.results);
+      searchMore = r.hasMore;
+      searchState = 'done';
+      paintSearch();
+    }).catch(() => {
+      if (disposed || mine !== searchSeq) return;
+      searchState = searchHits.length ? 'done' : 'error';
+      searchMore = false;
+      paintSearch();
+    });
+  }
+
+  /** Scroll to a message, loading older pages (up to 25) when it isn't loaded yet. */
+  async function jumpToMessage(id: number): Promise<void> {
+    const conv = current;
+    for (let i = 0; i < 25 && !threadEl.querySelector('[data-key="' + id + '"]') && hasMore; i++) {
+      await older();
+      if (disposed || conv !== current) return;
+    }
+    jumpTo(id);
+  }
+
+  // ---- S2 pins ----
+  function openPins(): void {
+    const id = current;
+    const s = serverOfChannel(id);
+    const body = h('div', { className: 'pins-list' }, h('p', { className: 'dim', text: 'Loading…' }));
+    let overlay: HTMLElement | null = null;
+    const paint = (): void => {
+      listPins(id).then((pins) => {
+        body.replaceChildren();
+        if (!pins.length) { body.appendChild(h('p', { className: 'dim', text: 'Nothing is pinned here yet.' + (s && s.moderate ? ' Pin a message from its hover buttons.' : '') })); return; }
+        for (const m of pins) {
+          const row = h('div', { className: 'pin-row' },
+            h('div', { className: 'pin-head' }, userName(m.from, 'pin-who'), h('span', { className: 'dim pin-when', text: relativeStamp(m.ts), title: fullDate(m.ts) })),
+            h('div', { className: 'pin-text', text: hitSnippet(m.text || (m.card ? m.card.name : 'Attachment'), '', 200) }));
+          const acts = h('div', { className: 'pin-actions' }, button('Jump', { kind: 'ghost', onClick: () => { if (overlay) closeModal(overlay); void jumpToMessage(m.id); } }));
+          if (s && s.moderate) acts.appendChild(button('Unpin', { kind: 'ghost', onClick: () => { setPinned(id, m.id, false).then(paint).catch((x) => toast(describeError(x), 'error')); } }));
+          row.appendChild(acts);
+          body.appendChild(row);
+        }
+      }).catch((x) => body.replaceChildren(h('p', { className: 'form-error', text: describeError(x) })));
+    };
+    overlay = modal({ title: 'Pinned in #' + (channelOf(id)?.name || currentName), body, actions: [{ label: 'Done' }] });
+    paint();
+  }
+
+  function togglePin(m: ThreadMessage): void {
+    const ch = channelOf(current);
+    if (!ch || m.id <= 0) return;
+    const pinned = (ch.pins || []).includes(m.id);
+    setPinned(current, m.id, !pinned).then(() => toast(pinned ? 'Unpinned.' : 'Pinned to #' + ch.name + '.', 'success'))
+      .catch((x) => toast('Could not ' + (pinned ? 'unpin' : 'pin') + ': ' + describeError(x), 'error'));
+  }
+
+  // ---- S7 typing / S9 first unread ----
+  function paintTyping(): void {
+    const text = current ? typingText(typing.names(current, me)) : '';
+    if (typingLine.textContent !== text) typingLine.textContent = text;
+    typingLine.classList.toggle('is-on', !!text);
+  }
+
+  function paintUnreadBar(): void {
+    const first = firstUnreadId(thread, readMark, me);
+    const show = threadReady && readMark > 0 && (first > 0 || unreadBeyondLoaded(thread, readMark, hasMore)) && !isVoice();
+    if (!show) { unreadBar.hidden = true; return; }
+    const sep = threadEl.querySelector('.new-sep') as HTMLElement | null;
+    // hide it once the "New messages" line is on screen
+    const visible = !!sep && sep.offsetTop >= threadEl.scrollTop && sep.offsetTop <= threadEl.scrollTop + threadEl.clientHeight;
+    unreadBar.hidden = visible;
+  }
+
+  async function jumpToFirstUnread(): Promise<void> {
+    const conv = current;
+    for (let i = 0; i < 25 && unreadBeyondLoaded(thread, readMark, hasMore); i++) {
+      await older();
+      if (disposed || conv !== current) return;
+    }
+    const sep = threadEl.querySelector('.new-sep') as HTMLElement | null;
+    if (sep) sep.scrollIntoView({ block: 'start' });
+    unreadBar.hidden = true;
+  }
+
+  /** S11: keep relative stamps fresh without repainting the thread. */
+  function refreshStamps(): void {
+    const now = Date.now();
+    for (const el of Array.from(threadEl.querySelectorAll('.msg-stamp[data-ts]'))) {
+      const ts = Number((el as HTMLElement).dataset.ts) || 0;
+      const text = relativeStamp(ts, now);
+      if (el.textContent !== text) el.textContent = text;
+    }
   }
 
   // ---- group menu and dialogs ----
@@ -1485,6 +1871,17 @@ export function messagesView(initialUser?: string): View {
     });
   }
 
+  /** A member's own spelling for a lower-case key, from whoever we know in this conversation or server. */
+  function displayName(key: string): string {
+    const k = key.toLowerCase();
+    const s = isChannel() ? serverOfChannel(current) : undefined;
+    const pool = s ? s.members : (cur()?.members || []);
+    const hit = pool.find((m) => m.username.toLowerCase() === k);
+    if (hit) return hit.username;
+    const msg = thread.find((m) => m.from.toLowerCase() === k);
+    return msg ? msg.from : key;
+  }
+
   /** A chip per emoji, plus a small button that opens the picker for any reaction. */
   // Only renders when the message actually has reactions, so empty messages don't reserve a row of height.
   function reactionRow(m: ThreadMessage): HTMLElement | null {
@@ -1498,7 +1895,7 @@ export function messagesView(initialUser?: string): View {
       const mine = users.some((u) => u.toLowerCase() === me.toLowerCase());
       const chip = h('button', {
         className: 'msg-reaction' + (mine ? ' is-mine' : ''),
-        title: emoji + ' ' + users.length + (mine ? ' (you reacted)' : ''),
+        title: reactionTooltip(emoji, users, me, displayName),
         attrs: { type: 'button', 'aria-label': 'React ' + emoji + ', ' + users.length + (mine ? '. Remove your reaction' : '. Add your reaction'), 'aria-pressed': mine ? 'true' : 'false' },
       }, reactionFace(emoji), h('span', { className: 'msg-reaction-count', text: String(users.length) }));
       chip.addEventListener('click', () => toggleReaction(m, emoji));
@@ -1525,7 +1922,7 @@ export function messagesView(initialUser?: string): View {
       dataset: { key: m.id > 0 ? String(m.id) : m.cid },
     });
     const gutter = h('div', { className: 'msg-gutter' });
-    gutter.appendChild(row.first ? userAvatar(m.from, 40) : h('span', { className: 'msg-gutter-time dim', text: clock(m.ts) }));
+    gutter.appendChild(row.first ? userAvatar(m.from, 40) : h('span', { className: 'msg-gutter-time dim', text: clock(m.ts), title: fullDate(m.ts) }));
     const col = h('div', { className: 'msg-col' });
     if (m.replyTo) {
       const quote = h('button', { className: 'msg-quote', attrs: { type: 'button', title: 'Show the original message' } },
@@ -1542,14 +1939,18 @@ export function messagesView(initialUser?: string): View {
       if (chSrv) tintName(who, chSrv, m.from);
       const head = h('div', { className: 'msg-head' },
         who,
-        h('span', { className: 'msg-stamp dim', text: clock(m.ts), title: new Date(m.ts).toLocaleString() }));
-      if (!deleted && (m.editedAt || 0) > 0) head.appendChild(h('span', { className: 'msg-edited dim', text: '(edited)', title: 'Edited ' + new Date(m.editedAt as number).toLocaleString() }));
+        h('span', { className: 'msg-stamp dim', text: relativeStamp(m.ts), title: fullDate(m.ts), dataset: { ts: String(m.ts) } }));
       col.appendChild(head);
     }
+    const pinnedHere = isChannel() && m.id > 0 && (channelOf(current)?.pins || []).includes(m.id);
+    if (pinnedHere) wrap.classList.add('is-pinned');
     if (deleted) col.appendChild(h('div', { className: 'msg-deleted', text: 'This message was deleted.' }));
     else {
       if (editing && editing.id === m.id) col.appendChild(editBox(m));
       else if (m.text) col.appendChild(renderMessageText(m.text));
+      // S19: every edited message says so, with when on hover
+      if ((m.editedAt || 0) > 0 && !(editing && editing.id === m.id)) col.appendChild(h('span', { className: 'msg-edited dim', text: '(edited)', title: editedTitle(m.editedAt || 0) }));
+      if (pinnedHere) col.appendChild(h('span', { className: 'msg-pinned dim', text: 'pinned', title: 'Pinned in this channel' }));
       if (m.card) col.appendChild(cardNode(m.card));
       const media = mediaNode(m.media || []);
       if (media) col.appendChild(media);
@@ -1577,6 +1978,11 @@ export function messagesView(initialUser?: string): View {
       const reactBtn = h('button', { className: 'msg-react-btn', title: 'Add reaction', attrs: { type: 'button', 'aria-label': 'Add reaction' } }, h('span', { attrs: { 'aria-hidden': 'true' }, text: '🙂' }));
       reactBtn.addEventListener('click', () => { reactionTarget = m; reactionPicker.open(reactBtn); });
       wrap.appendChild(reactBtn);
+      if (isChannel() && serverOfChannel(current)?.moderate) {
+        const pinBtn = h('button', { className: 'msg-pin-btn', title: pinnedHere ? 'Unpin' : 'Pin to channel', attrs: { type: 'button', 'aria-label': pinnedHere ? 'Unpin message' : 'Pin message' } }, icon('info', 14));
+        pinBtn.addEventListener('click', () => togglePin(m));
+        wrap.appendChild(pinBtn);
+      }
       col.addEventListener('dblclick', () => setReply(m));
     }
     return wrap;
@@ -1644,6 +2050,7 @@ export function messagesView(initialUser?: string): View {
     if (opts.forceBottom || (pinned && !opts.keepFromBottom)) threadEl.scrollTop = threadEl.scrollHeight;
     else threadEl.scrollTop = threadEl.scrollHeight - threadEl.clientHeight - fromBottom;
     if (pinned || opts.forceBottom) jump.hidden = true;
+    paintUnreadBar();
   }
 
   function paintBanner(): void {
@@ -1790,9 +2197,13 @@ export function messagesView(initialUser?: string): View {
       paintVoiceRoom();
       return;
     }
-    area.placeholder = isChannel() ? 'Message #' + (channelOf(current)?.name || currentName) : isGroup() ? 'Message the group' : 'Write a message';
+    const chNow = isChannel() ? channelOf(current) : undefined;
+    area.placeholder = chNow ? 'Message #' + chNow.name + (chNow.slowMode ? ' (slow mode: ' + durationLabel(chNow.slowMode) + ')' : '') : isGroup() ? 'Message the group' : 'Write a message';
     if (callDock.firstChild !== voiceRoom) callDock.appendChild(voiceRoom);
-    pane.append(headEl, banner, callDock, threadBox, composer);
+    const locked = !!chNow && !!chNow.announce && !serverOfChannel(current)?.moderate;
+    searchPanel.hidden = !searchOpen;
+    pane.append(headEl, banner, callDock, searchPanel, threadBox, typingLine, locked ? announceNote : composer);
+    paintTyping();
     callDock.hidden = !(voice && voice.convId === current);
     if (!callDock.hidden) paintVoiceRoom();
     paintBanner();
@@ -1806,6 +2217,7 @@ export function messagesView(initialUser?: string): View {
     drafts.set(current, area.value);
     editing = null;
     editFocusId = null;
+    if (searchOpen) closeSearch();
     current = '';
     currentName = '';
     setActiveConversation(null);
@@ -1908,6 +2320,8 @@ export function messagesView(initialUser?: string): View {
     drafts.set(current, area.value);
     editing = null;
     editFocusId = null;
+    if (searchOpen && id !== current) { searchInput.value = ''; closeSearch(); }
+    lastTypingPing = 0;
     current = id;
     currentName = name;
     setActiveConversation(id);
@@ -2041,7 +2455,21 @@ export function messagesView(initialUser?: string): View {
 
   pictures.element.addEventListener('change', () => { updateCount(); error.hidden = true; });
   pictures.element.addEventListener('click', () => updateCount());
-  area.addEventListener('input', () => { autosize(); updateCount(); drafts.set(current, area.value); });
+  area.addEventListener('input', () => {
+    autosize(); updateCount(); drafts.set(current, area.value);
+    const now = Date.now();
+    if (current && !isVoice() && shouldPingTyping(area.value, lastTypingPing, now)) { lastTypingPing = now; sendTyping(pathKey(cur(), current)); }
+  });
+  searchInput.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => runSearch(), 250); });
+  searchInput.addEventListener('keydown', (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); closeSearch(); } });
+  unreadBar.addEventListener('click', () => void jumpToFirstUnread());
+  let ticks = 0;
+  const ticker = window.setInterval(() => {
+    if (disposed) return;
+    paintTyping();
+    if (++ticks % 30 === 0) refreshStamps();
+  }, 1000);
+  const offMutes = onMutes(() => { paintList(); syncUnread(); if (current) paintHead(); });
   area.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); }
     else if (event.key === 'Escape' && replyTo) { event.preventDefault(); setReply(null); }
@@ -2051,6 +2479,7 @@ export function messagesView(initialUser?: string): View {
   threadEl.addEventListener('scroll', () => {
     const fromBottom = threadEl.scrollHeight - threadEl.scrollTop - threadEl.clientHeight;
     if (fromBottom < 80) { jump.hidden = true; void markRead(); }
+    if (!unreadBar.hidden) paintUnreadBar();
     if (threadEl.scrollTop < 30 && hasMore && !loadingOlder && threadReady) void older();
   });
   jump.addEventListener('click', () => { threadEl.scrollTop = threadEl.scrollHeight; jump.hidden = true; });
@@ -2086,7 +2515,18 @@ export function messagesView(initialUser?: string): View {
   const stop = openFeed((event: FeedEvent) => {
     if (disposed) return;
     if (event.type === 'message') {
-      onMessage(normalizeMessage(event.message), event.conversation ? normalizeConversation(event.conversation) : null);
+      const msg = normalizeMessage(event.message);
+      typing.stop(convIdOf(msg, me), msg.from);   // their message ends their typing
+      onMessage(msg, event.conversation ? normalizeConversation(event.conversation) : null);
+      paintTyping();
+    } else if (event.type === 'typing') {
+      const id = String(event.convId || '');
+      const who = String(event.username || '');
+      if (id && who && who.toLowerCase() !== me.toLowerCase()) { typing.ping(id, who); if (id === current) paintTyping(); }
+    } else if (event.type === 'read-all') {
+      entries = entries.map((e) => (e.unread > 0 ? { ...e, unread: 0 } : e));
+      paintList();
+      syncUnread();
     } else if (handleReaction(event, current, (messageId, reactions) => {
       thread = applyReactions(thread, messageId, reactions);
       paintThread();
@@ -2177,6 +2617,9 @@ export function messagesView(initialUser?: string): View {
       disposed = true;
       setActiveConversation(null);
       window.clearTimeout(reload);
+      window.clearTimeout(searchTimer);
+      window.clearInterval(ticker);
+      offMutes();
       window.removeEventListener(CALL_ACCEPT_EVENT, onCallAccept);
       document.removeEventListener('visibilitychange', onVisible);
       if (closeMenu) closeMenu();

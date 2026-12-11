@@ -453,3 +453,47 @@
 .mod-log-row { display: grid; grid-template-columns: 150px 1fr; gap: 2px 10px; font-size: 14px; padding: 4px 0; border-top: 1px solid var(--line); }
 .mod-log-reason { grid-column: 2; }
 .msg-delete-btn.is-mod { color: var(--danger); }
+
+/* ---- social tools: search (S1), pins (S2), typing (S7), first unread (S9), mutes (S12), invites (S13), warnings (V8) ---- */
+.thread-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.thread-tool { position: relative; }
+.thread-tool.is-on { color: var(--green); }
+.thread-tool.is-muted { color: var(--text-dim); opacity: .6; }
+.thread-tool-count { position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line-hi); font-size: 11px; line-height: 14px; text-align: center; }
+.thread-search { border-bottom: 1px solid var(--line); padding: 8px 14px; display: flex; flex-direction: column; gap: 6px; max-height: 40%; min-height: 0; }
+.thread-search[hidden] { display: none; }
+.thread-search-bar { display: flex; align-items: center; gap: 8px; }
+.thread-search-input { flex: 1; }
+.thread-search-results { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.thread-search-note { margin: 2px 0; font-size: 13px; }
+.thread-search-hit { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; align-items: baseline; text-align: left; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.thread-search-hit:hover, .thread-search-hit:focus-visible { background: color-mix(in srgb, var(--green) 10%, transparent); }
+.thread-search-who { font-weight: 600; }
+.thread-search-when { font-size: 12px; }
+.thread-search-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jump-unread { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 2; display: inline-flex; align-items: center; gap: 6px; padding: 4px 14px; border-radius: 14px; border: 1px solid var(--green-dim); background: var(--panel); color: var(--green); font: inherit; font-size: 14px; cursor: pointer; box-shadow: var(--shadow-1); }
+.jump-unread svg { transform: rotate(90deg); }
+.jump-unread[hidden] { display: none; }
+.typing-line { min-height: 20px; padding: 0 16px; font-size: 13px; font-style: italic; }
+.composer-locked { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-top: 1px solid var(--line); }
+.msg-pin-btn { position: absolute; top: -12px; right: 150px; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line-hi); background: var(--panel); color: var(--text-dim); cursor: pointer; opacity: 0; transition: opacity .12s; padding: 0; display: inline-flex; align-items: center; justify-content: center; box-shadow: var(--shadow-1); }
+.msg-row:hover .msg-pin-btn, .msg-pin-btn:focus-visible { opacity: 1; }
+.msg-row.is-pinned .msg-pin-btn { color: var(--green); }
+.msg-pinned { font-size: 12px; margin-left: 6px; color: var(--green); }
+.pins-list { display: flex; flex-direction: column; gap: 10px; min-width: 340px; }
+.pin-row { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.pin-head { display: flex; gap: 8px; align-items: baseline; }
+.pin-when { font-size: 12px; }
+.pin-text { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pin-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.conv-title-actions { display: flex; align-items: center; gap: 6px; }
+.conv-muted, .channel-muted, .channel-slow { display: inline-flex; margin-left: 4px; opacity: .7; }
+.conv-badge.is-muted { opacity: .5; }
+.channel-warning { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; font-size: 13px; color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.invite-code { font-family: var(--mono, monospace); letter-spacing: .08em; padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.invite-code.is-new { font-size: 18px; color: var(--green); }
+.invite-made { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.invite-made[hidden] { display: none; }
+.mod-log-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mod-filter { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.social-friend-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
