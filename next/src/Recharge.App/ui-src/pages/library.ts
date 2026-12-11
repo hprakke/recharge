@@ -18,7 +18,8 @@ import { openUploadForm } from '../account/uploadForm.js';
 import { currentUser, sessionReady } from '../account/session.js';
 import { openAuthModal } from '../account/index.js';
 import { buildDetail, loadingDetail, notFoundDetail, type Detail, type DetailOptions } from '../components/detail.js';
-import { clearCache, loadInstalled, loadKind, onHubChange, peekInstalled, peekKind } from '../lib/hub.js';
+import { clearCache, hubStatus, loadInstalled, loadKind, onHubChange, onHubStatus, peekInstalled, peekKind } from '../lib/hub.js';
+import { modal } from '../components/modal.js';
 import { perfRouteData } from '../perf.js';
 import { matchesElsewhere, matchesStatus, readStatus, statusCounts, STATUS_FILTERS, STATUS_LABEL, tabForKey, type StatusFilter } from '../lib/libraryNav.js';
 import {
@@ -26,9 +27,13 @@ import {
   readChoice, readList, readTabSorts, RECENT_KEY, safeStore, sortForTab, TAB_SORT_KEY, toggleFavourite, topTags, writeList,
   type Density, type Layout,
 } from '../lib/libraryNav.js';
+import {
+  decodeModpack, encodeModpack, findCollection, HIDDEN_KEY, modpackKeys, neighbourKey, planModpack, PLAYED_KEY, readCollections, readRatings,
+  withoutHidden, type Collection,
+} from '../lib/libraryNav.js';
 import { icon } from '../icons.js';
 import {
-  actionsOf, annotate, HUB_BASE, installedItems, itemRoute, KINDS, KIND_LABEL, isEmbeddedMod, matchesQuery, setItemBase, SORTS, sortItems, updatesOf,
+  actionsOf, annotate, HUB_BASE, installedItems, offlineNote, itemRoute, KINDS, KIND_LABEL, isEmbeddedMod, matchesQuery, setItemBase, SORTS, sortItems, updatesOf,
   type InstalledData, type Item, type Kind, type Lists, type Sort,
 } from '../lib/library.js';
 
@@ -40,6 +45,8 @@ type State = {
   kind: Group; view: View | null; show: 'all' | Kind; status: StatusFilter; sort: Sort; q: string;
   /** Only starred items; only this author's items; only items whose description carries this #tag. */
   fav: boolean; author: string; tag: string;
+  /** Only items in this collection (C1); '' for no collection filter. */
+  col: string;
 };
 
 interface GroupInfo { label: string; icon: string; kinds: Kind[]; views: View[]; empty: string }
@@ -59,7 +66,7 @@ const SORT_LABEL: Record<Sort, string> = { new: 'Newest', updated: 'Recently upd
 
 let uploads: { element: HTMLElement; ready: Promise<void>; filter(query: string): void; reload(): void } | null = null;
 
-const DEFAULT_STATE: State = { kind: 'maps', view: null, show: 'all', status: 'any', sort: 'new', q: '', fav: false, author: '', tag: '' };
+const DEFAULT_STATE: State = { kind: 'maps', view: null, show: 'all', status: 'any', sort: 'new', q: '', fav: false, author: '', tag: '', col: '' };
 
 // Library overnight: remembered layout, starred items, and the per-tab sort.
 let density: Density = 'comfortable';
@@ -73,6 +80,24 @@ let lastUpdatable: Item[] = [];
 let lastFavCount = 0;
 let lastTags: Array<{ tag: string; count: number }> = [];
 let lastSurprise: Item | undefined;
+// Library round 2: collections (C1), played marks and ratings (C2), hidden items (C9), the open panel's item (C10).
+let collections: Collection[] = [];
+let played = new Set<string>();
+let ratings: Record<string, number> = {};
+let hidden = new Set<string>();
+let showHidden = false;
+let lastHiddenCount = 0;
+let panelKey = '';
+let offlineHost: HTMLElement | null = null;
+let unsubscribeStatus: (() => void) | null = null;
+
+function readPersonal(): void {
+  const store = safeStore();
+  collections = readCollections(store);
+  played = new Set(readList(store, PLAYED_KEY));
+  ratings = readRatings(store);
+  hidden = new Set(readList(store, HIDDEN_KEY));
+}
 
 function rememberSort(group: Group, sort: Sort): void {
   const store = safeStore();
@@ -143,6 +168,7 @@ export function readState(route: ParsedRoute, fallback: State): State {
     fav: route.isPanel && !route.query.fav ? base.fav : route.query.fav === '1',
     author: route.isPanel && !route.query.author ? base.author : route.query.author || '',
     tag: route.isPanel && !route.query.tag ? base.tag : (route.query.tag || '').toLowerCase(),
+    col: route.isPanel && !route.query.col ? base.col : route.query.col || '',
   };
 }
 
@@ -154,6 +180,7 @@ function queryFor(value: State): Query {
   if (value.fav) query.fav = '1';
   if (value.author) query.author = value.author;
   if (value.tag) query.tag = value.tag;
+  if (value.col) query.col = value.col;
   if (value.q) query.q = value.q;
   return query;
 }
@@ -320,6 +347,9 @@ function renderBar(shown: number): void {
   paintInto(actionsHost, 'a' + uploadsOn + state.kind, () => [
     // "New map" now lives in the Amplifier side tab; the bar keeps Export / Upload / Refresh.
     ...(!uploadsOn ? [exportTemplateMenu()] : []),
+    ...(!uploadsOn
+      ? [button('Modpack', { kind: 'ghost', icon: 'mods', title: 'Share your mods and skins as a code, or install from one', onClick: openModpack })]
+      : []),
     button('Upload', {
       kind: 'primary',
       icon: 'plus',
@@ -355,7 +385,8 @@ function renderBar(shown: number): void {
   const view = currentView();
   const updatable = queueRunning ? 0 : lastUpdatable.length;
   const signature = [state.kind, view, state.show, state.status, state.sort, shown, Object.values(lastStatusCounts).join(','),
-    state.fav, lastFavCount, updatable, density, layout].join('|');
+    state.fav, lastFavCount, updatable, density, layout, state.col, collections.map((c) => c.name + c.keys.length).join(','),
+    showHidden, lastHiddenCount].join('|');
   paintInto(filtersHost, signature, () => [
     info.views.length > 1
       ? tabs(info.views.map((v) => ({ value: v, label: VIEW_LABEL[v] })), {
@@ -526,7 +557,97 @@ function statusChips(): HTMLElement {
     chip.addEventListener('click', () => { state.fav = !state.fav; syncRoute(); });
     row.appendChild(chip);
   }
+  // Collections (C1): a picker once any collection exists.
+  if (collections.length > 0 || state.col) {
+    const on = !!state.col;
+    const pick = h('select', {
+      className: 'status-chip status-chip-col' + (on ? ' is-on' : ''),
+      attrs: { 'aria-label': 'Collection', title: 'Only show one of your collections' },
+    }) as HTMLSelectElement;
+    pick.appendChild(h('option', { text: 'Collections', attrs: { value: '' } }));
+    for (const c of collections) pick.appendChild(h('option', { text: c.name + ' (' + c.keys.length + ')', attrs: { value: c.name } }));
+    pick.value = findCollection(collections, state.col)?.name || '';
+    pick.addEventListener('change', () => { state.col = pick.value; syncRoute(); });
+    row.appendChild(pick);
+  }
+  // Hidden items (C9): "Show hidden" brings the not-interested ones back into the list.
+  if (lastHiddenCount > 0 || showHidden) {
+    const chip = h('button', {
+      className: 'status-chip status-chip-hidden' + (showHidden ? ' is-on' : ''),
+      attrs: { type: 'button', 'aria-pressed': showHidden ? 'true' : 'false', title: 'Show the items you marked "Not interested"' },
+    });
+    chip.appendChild(h('span', { text: 'Show hidden' }));
+    chip.appendChild(h('span', { className: 'status-chip-count', text: String(lastHiddenCount) }));
+    chip.addEventListener('click', () => { showHidden = !showHidden; render(); });
+    row.appendChild(chip);
+  }
   return row;
+}
+
+/** A small "Played" mark and your rating on the card (C2), and a dimmed look for hidden items while they are shown (C9). */
+function withPersonal(card: HTMLElement, item: Item): HTMLElement {
+  const key = itemKey(item);
+  const badges = card.querySelector('.card-badges');
+  if (badges && played.has(key)) badges.appendChild(h('span', { className: 'badge badge-played', text: 'Played' }));
+  const stars = ratings[key];
+  if (badges && stars) badges.appendChild(h('span', { className: 'badge badge-rating', text: '★' + stars, attrs: { title: 'Your rating: ' + stars + ' of 5' } }));
+  if (hidden.has(key)) card.classList.add('is-hidden-item');
+  return card;
+}
+
+/** Share the installed mods and skins as a code, or paste one to see what it holds and install the rest (C7). */
+function openModpack(): void {
+  const mine = installedItems(installed, lists).filter((item) => !isEmbeddedMod(item));
+  const keys = modpackKeys(mine);
+  const body = h('div', { className: 'modpack' });
+  body.appendChild(h('p', { className: 'dim', text: keys.length
+    ? 'Your ' + keys.length + (keys.length === 1 ? ' hub mod or skin' : ' hub mods and skins') + ' as one code. Items that are only on this computer are left out.'
+    : 'You have no mods or skins from the hub installed, so there is nothing to share yet.' }));
+  const code = encodeModpack(keys);
+  const out = h('textarea', { className: 'modpack-code', attrs: { readonly: 'true', rows: '3', 'aria-label': 'Your modpack code' } }) as HTMLTextAreaElement;
+  out.value = keys.length ? code : '';
+  const copy = button('Copy code', {
+    kind: 'secondary', icon: 'check', disabled: keys.length === 0,
+    onClick: () => {
+      const done = (): void => { toast('Modpack code copied', 'success'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, () => { out.select(); });
+      else out.select();
+    },
+  });
+  body.append(out, h('div', { className: 'modpack-row' }, copy));
+  body.appendChild(h('h3', { className: 'detail-h', text: 'Install from a code' }));
+  const input = h('textarea', { className: 'modpack-code', attrs: { rows: '3', placeholder: 'Paste a modpack code (RCP1:…)', 'aria-label': 'Modpack code to install' } }) as HTMLTextAreaElement;
+  const result = h('div', { className: 'modpack-result', attrs: { role: 'status' } });
+  let dialog: HTMLElement | null = null;
+  const check = button('Check code', {
+    kind: 'secondary',
+    onClick: () => {
+      const decoded = decodeModpack(input.value);
+      result.replaceChildren();
+      if ('error' in decoded) { result.appendChild(h('p', { className: 'detail-status error', text: decoded.error })); return; }
+      const plan = planModpack(decoded.keys, (key) => {
+        const at = key.indexOf(':');
+        const found = lookup(key.slice(0, at), key.slice(at + 1));
+        return found && !found.local ? found : null;
+      });
+      const installable = plan.install.filter((item) => actionsOf(item, gameFound()).canInstall);
+      const line = (text: string): HTMLElement => h('p', { className: 'modpack-line', text });
+      if (plan.install.length) result.appendChild(line('To install: ' + plan.install.map((item) => item.name).join(', ')));
+      if (plan.have.length) result.appendChild(line('Already installed: ' + plan.have.map((item) => item.name).join(', ')));
+      if (plan.missing.length) result.appendChild(line('Not on the hub (skipped): ' + plan.missing.length));
+      if (installable.length < plan.install.length) result.appendChild(line(gameFound() ? 'Some items cannot be installed right now.' : 'IGTAP was not found. Set its location in Settings.'));
+      if (installable.length === 0) { if (!plan.install.length) result.appendChild(line('Nothing new to install.')); return; }
+      result.appendChild(button('Install ' + installable.length, {
+        kind: 'primary', icon: 'download', disabled: queueRunning,
+        onClick: () => {
+          (dialog?.querySelector('.modal-actions .btn') as HTMLElement | null)?.click(); // close the dialog its own way
+          void runItems(installable);
+        },
+      }));
+    },
+  });
+  body.append(input, h('div', { className: 'modpack-row' }, check), result);
+  dialog = modal({ title: 'Modpack', body, actions: [{ label: 'Close' }] });
 }
 
 /** Compact / comfortable density (#L3) and list / grid layout (#L4), both remembered. */
@@ -705,6 +826,10 @@ function render(): void {
   if (state.author) items = items.filter((item) => matchesAuthor(item, state.author));
   lastTags = state.tag ? [] : topTags(items, 8);
   if (state.tag) items = items.filter((item) => hasTag(item, state.tag));
+  const inCollection = findCollection(collections, state.col);
+  if (state.col) items = items.filter((item) => !!inCollection && inCollection.keys.includes(itemKey(item)));
+  lastHiddenCount = items.filter((item) => hidden.has(itemKey(item))).length;
+  items = withoutHidden(items, hidden, showHidden);
   lastStatusCounts = statusCounts(items);
   lastUpdatable = items.filter((item) => item.status === 'update' && actionsOf(item, gameFound()).canInstall);
   lastFavCount = items.filter((item) => favs.has(itemKey(item))).length;
@@ -739,8 +864,8 @@ function render(): void {
   if (items.length > 0) {
     nodes.push(cardGrid(items, (item) => {
       const key = itemKey(item);
-      if (!canQueue(item) && !queue.has(key)) return withFavStar(withKindTag(itemCard(item), item), item);
-      return withFavStar(withKindTag(selectableCard(item, {
+      if (!canQueue(item) && !queue.has(key)) return withFavStar(withPersonal(withKindTag(itemCard(item), item), item), item);
+      return withFavStar(withPersonal(withKindTag(selectableCard(item, {
         key,
         selected: queue.has(key),
         canSelect: canQueue(item) && !queueRunning,
@@ -750,7 +875,7 @@ function render(): void {
         // the corner install button only for what can be installed or updated (removable items can be selected too)
         onInstall: actionsOf(item, gameFound()).canInstall ? () => void runItems([item]) : undefined,
         busy: queueRunning,
-      }), item), item);
+      }), item), item), item);
     }, { minWidth: layout === 'list' ? 320 : density === 'compact' ? 160 : 220 }));
   } else if (loading) {
     nodes.push(skeletonCards(8));
@@ -762,13 +887,17 @@ function render(): void {
 }
 
 function emptyForView(): HTMLElement {
-  if (state.fav || state.author || state.tag) {
-    const what = state.fav && !state.author && !state.tag ? 'No favourites here' : 'Nothing matches these filters';
-    const body = state.fav && !state.author && !state.tag ? 'Star an item (☆ on its card) to keep it here.' : 'Nothing in ' + GROUPS[state.kind].label + ' matches the author, tag or favourites filter.';
+  if (state.fav || state.author || state.tag || state.col) {
+    const onlyFav = state.fav && !state.author && !state.tag && !state.col;
+    const onlyCol = !!state.col && !state.fav && !state.author && !state.tag;
+    const what = onlyFav ? 'No favourites here' : onlyCol ? 'Nothing from this collection here' : 'Nothing matches these filters';
+    const body = onlyFav ? 'Star an item (☆ on its card) to keep it here.'
+      : onlyCol ? 'Add items to "' + state.col + '" from their detail panel, or look in another tab.'
+      : 'Nothing in ' + GROUPS[state.kind].label + ' matches the author, tag, collection or favourites filter.';
     return emptyState('search', what, body, {
       label: 'Clear filters',
       kind: 'secondary',
-      onClick: () => { state.fav = false; state.author = ''; state.tag = ''; syncRoute(); },
+      onClick: () => { state.fav = false; state.author = ''; state.tag = ''; state.col = ''; syncRoute(); },
     });
   }
   if (state.status !== 'any') {
@@ -835,12 +964,16 @@ function detailOptions(): DetailOptions {
     otherNames: (lists.maps || []).map((item) => item.name),
     moreByAuthor: (item) => moreByAuthor(allHubItems(), item, 6),
     onAuthor: (author) => {
-      state = { ...state, author, kind: 'all', view: 'browse', show: 'all', q: '', tag: '', fav: false, status: 'any' };
+      state = { ...state, author, kind: 'all', view: 'browse', show: 'all', q: '', tag: '', fav: false, status: 'any', col: '' };
       lastList = { ...state };
       closePanel(baseRoute(state));
     },
     onFavourite: (item, on) => {
       if (on) favs.add(itemKey(item)); else favs.delete(itemKey(item));
+      render();
+    },
+    onPersonal: () => {
+      readPersonal();
       render();
     },
     onChanged: (changed) => {
@@ -873,6 +1006,7 @@ async function showPanel(route: ParsedRoute, token: number): Promise<void> {
   await Promise.all([fetchKind(kind as Kind, false), fetchInstalled(false), fetchKind('mods', false), fetchKind('skins', false), fetchKind('maps', false)]);
   if (token !== generation || !page) return;
   const item = lookup(kind, id);
+  panelKey = kind + ':' + id;
   detail.dispose();
   detail = item ? buildDetail(item, detailOptions()) : notFoundDetail(kind, id);
   page.setSidePanel(detail.element);
@@ -907,6 +1041,17 @@ function moveCardFocus(event: KeyboardEvent): boolean {
 
 /** Esc empties the queue (unless a panel is open: Esc closes that first). */
 function onQueueKey(event: KeyboardEvent): void {
+  // J / K: the next or previous item of the list behind the open panel (C10).
+  if ((event.key === 'j' || event.key === 'k' || event.key === 'J' || event.key === 'K') && page && page.classList.contains('has-panel')
+    && !event.ctrlKey && !event.altKey && !event.metaKey && !event.defaultPrevented && !document.querySelector('.modal-overlay, .lightbox')) {
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest?.('input, textarea, select, [contenteditable="true"]')) {
+      const next = neighbourKey(shownItems.map(itemKey), panelKey, event.key);
+      const item = next ? shownItems.find((entry) => itemKey(entry) === next) : undefined;
+      if (item) { event.preventDefault(); go(itemRoute(item)); }
+      return;
+    }
+  }
   // Number keys 1-6 switch Library tabs (#39), outside text fields, panels and dialogs.
   const tab = tabForKey(event.key, GROUP_IDS, { ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey });
   if (tab && page && !page.classList.contains('has-panel') && !document.querySelector('.modal-overlay') && !event.defaultPrevented) {
@@ -936,6 +1081,8 @@ export const libraryPage: PageModule = {
     density = readChoice(store?.getItem(DENSITY_KEY), DENSITIES);
     layout = readChoice(store?.getItem(LAYOUT_KEY), LAYOUTS);
     favs = new Set(readList(store, FAV_KEY));
+    readPersonal();
+    if (!route.isPanel) panelKey = '';
     state = readState(route, lastList);
     // #/library?view=uploads&upload=1 (or upload=<repo url>) opens the Upload form: used by tools/snap.sh to photograph it.
     if (route.query.upload && state.view === 'uploads') {
@@ -993,6 +1140,19 @@ export const libraryPage: PageModule = {
       state.author = item.author;
       syncRoute();
     });
+    // Offline banner (C4): the hub can't be reached, so the lists are the last ones saved.
+    const banner = h('div', { className: 'library-offline', attrs: { role: 'status' } });
+    offlineHost = banner;
+    banner.hidden = true;
+    const paintOffline = (): void => {
+      const status = hubStatus();
+      banner.hidden = !status.offline;
+      banner.textContent = status.offline ? offlineNote(status.lastOkAt, Date.now()) : '';
+    };
+    unsubscribeStatus?.();
+    unsubscribeStatus = onHubStatus(paintOffline);
+    paintOffline();
+    page.content.appendChild(banner);
     page.content.appendChild(recentHost);
     page.content.appendChild(summary);
     queueBar = h('div', { className: 'queue-bar', attrs: { role: 'region', 'aria-label': 'Install queue' } });
@@ -1018,6 +1178,9 @@ export const libraryPage: PageModule = {
     generation += 1;
     unsubscribe?.();
     unsubscribe = null;
+    unsubscribeStatus?.();
+    unsubscribeStatus = null;
+    offlineHost = null;
     window.clearTimeout(renderTimer);
     renderTimer = 0;
     if (detail) detail.dispose();
@@ -1054,6 +1217,7 @@ export const libraryPage: PageModule = {
       fav: typeof value.fav === 'boolean' ? value.fav : state.fav,
       author: typeof value.author === 'string' ? value.author : state.author,
       tag: typeof value.tag === 'string' ? value.tag : state.tag,
+      col: typeof value.col === 'string' ? value.col : state.col,
     };
     lastList = { ...state };
     setSearchText(state.q);

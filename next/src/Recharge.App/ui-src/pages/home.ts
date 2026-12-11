@@ -1,6 +1,6 @@
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
-import { call, describeError, type GameInfo } from '../bridge.js';
+import { call, describeError, type AppInfo, type GameInfo } from '../bridge.js';
 import { go } from '../navigation.js';
 import { pageTemplate } from '../components/page.js';
 import { button } from '../components/button.js';
@@ -17,8 +17,8 @@ import { messagesRoute, normalizeFriends, presenceLabel } from '../social/model.
 import { openGameFolder } from '../settings/api.js';
 import { readList, safeStore, toggleInList, writeList } from '../lib/libraryNav.js';
 import {
-  annotate, greeting, HOME_HIDDEN_KEY, hubStats, hubStatsLine, installedCounts, installedItems, isEmbeddedMod, itemRoute, KINDS, LAST_PLAYED_KEY,
-  newestAcross, onlineFriends, parseLastPlayed, SUMMARY_GROUPS, timeAgo, tipOfDay, TIPS, updateLabel, updatesOf,
+  annotate, featuredMap, greeting, HOME_HIDDEN_KEY, hubStats, hubStatsLine, installedCounts, installedItems, isEmbeddedMod, itemRoute, KINDS, LAST_PLAYED_KEY,
+  newestAcross, onlineFriends, parseLastPlayed, SUMMARY_GROUPS, timeAgo, tipOfDay, TIPS, updateLabel, updatesOf, whatsNewLines,
   type Item, type Kind, type Lists,
 } from '../lib/library.js';
 import type { PageModule } from '../router.js';
@@ -75,6 +75,8 @@ let sideHost: HTMLElement | null = null;
 let libraryHost: HTMLElement | null = null;
 /** The cards' grid: the updates card joins it only when there is an update to show. */
 let homeGrid: HTMLElement | null = null;
+/** C6: the map of the week card in the main column. */
+let featuredHost: HTMLElement | null = null;
 let generation = 0;
 
 function paintGame(info: GameInfo | null, error?: unknown): void {
@@ -227,7 +229,51 @@ function buildExtras(token: number): void {
     void paintFriends(token);
   }
   add('tip', tipCard());
+  if (!hidden.includes('whatsNew')) {
+    const node = whatsNewCard();
+    add('whatsNew', node);
+    void paintWhatsNew(node, token);
+  }
   paintRestore();
+}
+
+const WHATS_NEW_SHOWN = 4;
+
+/** "What's new in Recharge" (C5): the first points of this build's release notes, the same text as the update popup. */
+function whatsNewCard(): HTMLElement {
+  const node = card("What's new in Recharge", "what's new in recharge release notes changelog update");
+  node.appendChild(loadingRow());
+  return node;
+}
+
+async function paintWhatsNew(node: HTMLElement, token: number): Promise<void> {
+  let notes = '';
+  let version = '';
+  try {
+    notes = ((await call<{ notes?: string }>('updates.releaseNotes')).notes || '').trim();
+  } catch { /* no bridge or no notes: the card goes */ }
+  if (token !== generation) return;
+  const lines = whatsNewLines(notes, WHATS_NEW_SHOWN);
+  if (lines.length === 0) { node.remove(); return; }
+  try { version = ((await call<AppInfo>('app.info')).version || '').trim(); } catch { /* the card works without it */ }
+  if (token !== generation) return;
+  const list = h('ul', { className: 'home-whatsnew' });
+  for (const line of lines) list.appendChild(h('li', { text: line }));
+  const nodes: Node[] = [];
+  if (version) nodes.push(h('p', { className: 'home-whatsnew-version dim', text: 'Version ' + version }));
+  nodes.push(list);
+  fillCard(node, ...nodes);
+}
+
+/** Map of the week (C6): the same hub map for everyone all ISO week. */
+function paintFeatured(maps: Item[] | null): void {
+  if (!featuredHost) return;
+  const pick = maps ? featuredMap(maps, new Date()) : null;
+  if (!pick) { featuredHost.hidden = true; return; }
+  featuredHost.hidden = false;
+  const tile = hubTile(pick);
+  tile.classList.add('home-featured-tile');
+  fillCard(featuredHost, tile);
 }
 
 /** New map, Upload, Open game folder (H8). */
@@ -380,6 +426,10 @@ export const homePage: PageModule = {
     newHost.appendChild(statsLine);
     newHost.appendChild(loadingRow());
     grid.appendChild(newHost);
+    featuredHost = card('Map of the week', 'map of the week featured');
+    featuredHost.classList.add('home-featured');
+    featuredHost.hidden = true;
+    grid.appendChild(featuredHost);
     layout.append(side, grid);
     page.content.appendChild(layout);
 
@@ -417,7 +467,7 @@ export const homePage: PageModule = {
     unsubscribe?.();
     unsubscribe = null;
     root = null;
-    newHost = updatesHost = homeGrid = sideHost = libraryHost = null;
+    newHost = updatesHost = homeGrid = sideHost = libraryHost = featuredHost = null;
     restoreHost = statsLine = friendsHost = null;
     gameRow = null;
     playButtons = [];
@@ -564,6 +614,7 @@ async function loadData(token: number): Promise<void> {
   const updates = updatesOf(mine);
   paintLibrary(installed ? installedCounts(mine) : null);
   const fresh = newestAcross(annotated, 8);
+  paintFeatured(annotated.maps);
   const stats: Node[] = [];
   if (statsLine) {
     const line = hubStatsLine(hubStats(lists));

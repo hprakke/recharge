@@ -8,7 +8,10 @@ import { attachRenderedPreview, wantsRenderedPreview } from '../lib/mapPreview.j
 import { gunSettingsSection } from './gunSettings.js';
 import { sourceBadge, sourceCodeLink } from './sourceLink.js';
 import { authorName, favouriteButton, fitImage, itemMedia, kindPlaceholder, statusBadge } from './itemCard.js';
-import { isFavourite, toggleFavourite } from '../lib/libraryNav.js';
+import {
+  addToCollection, cleanCollectionName, collectionsOf, HIDDEN_KEY, isFavourite, nextRating, PLAYED_KEY, readCollections, readList, readRatings,
+  removeFromCollection, safeStore, setRating, toggleFavourite, toggleInList, updateChangeRows, writeCollections, writeList, writeRatings,
+} from '../lib/libraryNav.js';
 import { skinCanvas, skinAnimator, filmStrip, looksLikeSheet, type SkinAnim } from '../lib/skinThumb.js';
 import { backgroundApplyButton } from '../backgrounds/applyButton.js';
 import { imageBlobUrl } from '../lib/hub.js';
@@ -352,6 +355,118 @@ export interface DetailOptions {
   onAuthor?: (author: string) => void;
   /** The star was toggled (#L1); the mark itself is already saved. */
   onFavourite?: (item: Item, on: boolean) => void;
+  /** A collection, the played mark, the rating or the hidden mark changed (C1, C2, C9); already saved. */
+  onPersonal?: (item: Item) => void;
+}
+
+/** "What this update brings" (C3): the version step, when the hub copy was published, its size. */
+function updateChanges(item: Item): HTMLElement | null {
+  const rows = updateChangeRows(item, date);
+  if (!rows || rows.length === 0) return null;
+  const box = h('section', { className: 'detail-changes' });
+  box.appendChild(h('h3', { className: 'detail-h', text: 'In this update' }));
+  const list = h('dl', { className: 'detail-meta detail-changes-list' });
+  for (const row of rows) list.append(h('dt', { text: row.label }), h('dd', { text: row.value }));
+  box.appendChild(list);
+  return box;
+}
+
+/** Your own marks on an item, kept on this computer: played, a 1-5 rating, collections, not interested (C1, C2, C9). */
+function personalSection(item: Item, options: DetailOptions): HTMLElement {
+  const key = item.kind + ':' + item.id;
+  const store = safeStore();
+  const section = h('section', { className: 'detail-personal', attrs: { 'aria-label': 'Your notes' } });
+  const changed = (): void => { options.onPersonal?.(item); };
+
+  // Played + rating
+  const row = h('div', { className: 'detail-personal-row' });
+  const played = h('button', { className: 'detail-played', attrs: { type: 'button' } });
+  const paintPlayed = (): void => {
+    const on = readList(store, PLAYED_KEY).includes(key);
+    played.classList.toggle('is-on', on);
+    played.textContent = on ? '✓ Played' : 'Mark as played';
+    played.setAttribute('aria-pressed', on ? 'true' : 'false');
+    played.title = on ? 'Remove the played mark' : 'Remember that you played this';
+  };
+  played.addEventListener('click', () => { writeList(store, PLAYED_KEY, toggleInList(readList(store, PLAYED_KEY), key)); paintPlayed(); changed(); });
+  paintPlayed();
+  const stars = h('div', { className: 'detail-rating', attrs: { role: 'group', 'aria-label': 'Your rating' } });
+  const paintStars = (): void => {
+    const current = readRatings(store)[key] || 0;
+    stars.replaceChildren();
+    for (let n = 1; n <= 5; n += 1) {
+      const star = h('button', {
+        className: 'detail-rating-star' + (n <= current ? ' is-on' : ''),
+        text: n <= current ? '★' : '☆',
+        attrs: { type: 'button', 'aria-label': n + (n === 1 ? ' star' : ' stars'), 'aria-pressed': n === current ? 'true' : 'false',
+          title: n === current ? 'Clear your rating' : 'Rate ' + n + ' of 5 (only you see it)' },
+      });
+      star.addEventListener('click', () => {
+        writeRatings(store, setRating(readRatings(store), key, nextRating(readRatings(store)[key] || 0, n)));
+        paintStars();
+        changed();
+      });
+      stars.appendChild(star);
+    }
+  };
+  paintStars();
+  row.append(played, stars);
+  section.appendChild(row);
+
+  // Collections
+  const cols = h('div', { className: 'detail-collections' });
+  const paintCollections = (): void => {
+    const all = readCollections(store);
+    const mine = collectionsOf(all, key);
+    cols.replaceChildren(h('span', { className: 'detail-collections-label', text: 'Collections' }));
+    for (const name of mine) {
+      const chip = h('button', { className: 'filter-chip', attrs: { type: 'button', title: 'Take it out of ' + name } });
+      chip.append(h('span', { text: name }), h('span', { className: 'filter-chip-x', text: '×', attrs: { 'aria-hidden': 'true' } }));
+      chip.addEventListener('click', () => { writeCollections(store, removeFromCollection(readCollections(store), name, key)); paintCollections(); changed(); });
+      cols.appendChild(chip);
+    }
+    const select = h('select', { className: 'detail-collection-pick', attrs: { 'aria-label': 'Add to a collection' } }) as HTMLSelectElement;
+    select.appendChild(h('option', { text: 'Add to collection…', attrs: { value: '' } }));
+    for (const c of all) if (!mine.includes(c.name)) select.appendChild(h('option', { text: c.name, attrs: { value: c.name } }));
+    select.appendChild(h('option', { text: 'New collection…', attrs: { value: '\u0000new' } }));
+    const input = h('input', { className: 'detail-collection-new', attrs: { type: 'text', placeholder: 'Collection name', maxlength: '40', 'aria-label': 'New collection name' } }) as HTMLInputElement;
+    input.hidden = true;
+    let done = false;
+    const add = (name: string): void => {
+      const clean = cleanCollectionName(name);
+      if (!clean || done) return;
+      done = true;
+      const next = addToCollection(readCollections(store), clean, key);
+      if (collectionsOf(next, key).length === mine.length) { toast('No room for another collection.', 'error'); paintCollections(); return; }
+      writeCollections(store, next);
+      paintCollections();
+      changed();
+    };
+    select.addEventListener('change', () => {
+      if (select.value === '\u0000new') { select.hidden = true; input.hidden = false; input.focus(); return; }
+      if (select.value) add(select.value);
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); add(input.value); }
+      else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); done = true; paintCollections(); }
+    });
+    input.addEventListener('blur', () => { if (input.value.trim()) add(input.value); });
+    cols.append(select, input);
+  };
+  paintCollections();
+  section.appendChild(cols);
+
+  // Not interested: hides it from the Library lists until "Show hidden" (C9).
+  const hide = h('button', { className: 'link-btn detail-hide', attrs: { type: 'button' } });
+  const paintHide = (): void => {
+    const on = readList(store, HIDDEN_KEY).includes(key);
+    hide.textContent = on ? 'Show it in the Library again' : 'Not interested (hide it)';
+    hide.title = on ? 'Bring it back into the Library lists' : 'Hide it from the Library lists; "Show hidden" brings it back';
+  };
+  hide.addEventListener('click', () => { writeList(store, HIDDEN_KEY, toggleInList(readList(store, HIDDEN_KEY), key)); paintHide(); changed(); });
+  paintHide();
+  section.appendChild(hide);
+  return section;
 }
 
 /** Copies the item's hub page address, which opens in any browser (#L14). */
@@ -591,14 +706,17 @@ export function buildDetail(item: Item, options: DetailOptions = {}): Detail {
   }
   if (item.local) add('Source', 'Local only, not on the hub');
   info.appendChild(meta);
+  const changes = updateChanges(item);
+  if (changes) info.appendChild(changes);
 
   if (item.description) info.appendChild(h('p', { className: 'detail-desc', text: item.description }));
   const sourceLink = sourceCodeLink(item); // mods: the repository of the source code
   if (sourceLink) info.appendChild(h('div', { className: 'detail-actions detail-source-row' }, sourceLink));
 
   if (item.local && item.installed && item.installed.folder) info.appendChild(localActions(item, item.installed.folder, options));
+  if (!item.local) info.appendChild(actionButtons(item, options));
+  info.appendChild(personalSection(item, options));
   if (!item.local) {
-    info.appendChild(actionButtons(item, options));
     if (item.kind === 'mods' && item.installed && (item.modId === 'recharge.gun' || item.installed.folder === 'recharge.gun')) main.appendChild(gunSettingsSection());
     // Comments sit on the side (the details column), filling the space beside the tall preview.
     const others = item.author && options.moreByAuthor ? options.moreByAuthor(item) : [];
