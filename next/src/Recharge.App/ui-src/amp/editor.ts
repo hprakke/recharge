@@ -16,12 +16,14 @@ import { onImageLoaded, setActiveImageMap } from './images.js';
 import { Camera } from './core/camera.js';
 import { History } from './core/history.js';
 import type { AmpMap } from './core/map.js';
-import { parseKey, type Cell } from './core/types.js';
+import { CELL, parseKey, type Cell } from './core/types.js';
+import { MAX_ZOOM, MIN_ZOOM } from './core/camera.js';
 import { mapBounds } from './model.js';
 import { Playtest } from './sim/playtest.js';
 import { ChunkCache, drawBackground, drawCourse, drawGrid, drawLive, highlightCells } from './render.js';
 import { loadBaseLevel, isOverlayMap } from './baseLevel.js';
 import { TOOLS, toolById } from './tools/index.js';
+import { copySelection, duplicateOffset, pasteEdits, selectionOrigin, type Clip } from './clipboard.js';
 import type { EditorState, PointerInfo, Tool, ToolApi } from './tools/types.js';
 
 export class AmpEditor {
@@ -39,6 +41,13 @@ export class AmpEditor {
   onChange: () => void = () => {};
   /** Fires when the tool, brush, size, history availability or hover changes (the page refreshes its panels). */
   onState: () => void = () => {};
+  /** Fires after every frame is drawn (the minimap follows the camera). */
+  onDraw: () => void = () => {};
+  /** A9: the grid, and how strongly it is drawn (0..1). */
+  gridOn = true;
+  gridAlpha = 1;
+  /** A12: content layers (plain ids) not drawn. */
+  private hiddenContent: ReadonlySet<string> = new Set();
 
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -137,6 +146,15 @@ export class AmpEditor {
     if (JSON.stringify(before) === JSON.stringify(value)) return;
     this.map.set(layer, key, value);
     this.history.record({ layer, key, before, after: value });
+  }
+
+  /** A14: undo or redo until `done` steps are applied (a click in the history list). */
+  jumpHistory(done: number): void {
+    let guard = 1000;
+    while (this.history.done > done && guard-- > 0) { const s = this.history.undo(); if (!s) break; for (const c of s) this.map.set(c.layer, c.key, c.before); }
+    while (this.history.done < done && guard-- > 0) { const s = this.history.redo(); if (!s) break; for (const c of s) this.map.set(c.layer, c.key, c.after); }
+    this.redraw();
+    this.onState();
   }
 
   undo(): void { this.apply(this.history.undo(), 'before'); }
@@ -240,6 +258,69 @@ export class AmpEditor {
     this.state.multi = [];
     this.redraw();
     this.onState();
+  }
+
+  // ---- A4 / A13: clipboard ----
+
+  /** Everything selected: the primary and the rest of a box-selection. */
+  selectionMembers(): Array<{ layer: string; key: string }> {
+    const out: Array<{ layer: string; key: string }> = [];
+    if (this.state.selection) out.push(this.state.selection);
+    for (const m of this.state.multi ?? []) if (!out.some((o) => o.layer === m.layer && o.key === m.key)) out.push(m);
+    return out;
+  }
+
+  /** The selection as a clip (null: nothing copyable selected). */
+  copySelection(): Clip | null { return copySelection(this.map, this.selectionMembers()); }
+
+  /** Put a clip into the map with its bottom-left at a cell; one undo step; the pasted things become the selection. Returns how many landed. */
+  paste(clip: Clip, at: Cell): number {
+    const edits = pasteEdits(clip, at.x, at.y, this.map).filter((e) => {
+      const def = this.map.layerDefs.find((l) => l.id === layerIdOf(e.layer));
+      return !def?.locked;
+    });
+    if (!edits.length) return 0;
+    this.history.begin();
+    for (const e of edits) this.edit(e.layer, e.key, e.value);
+    this.history.end();
+    const [first, ...rest] = edits;
+    this.state.selection = { layer: first.layer, key: first.key };
+    this.state.multi = rest.map((e) => ({ layer: e.layer, key: e.key }));
+    if (this.tool.id !== 'select') this.setTool('select');
+    this.redraw();
+    this.onState();
+    return edits.length;
+  }
+
+  /** A13: a copy of the selection right beside it, selected. */
+  duplicate(): number {
+    const members = this.selectionMembers();
+    const clip = copySelection(this.map, members), origin = selectionOrigin(members);
+    if (!clip || !origin) return 0;
+    const off = duplicateOffset(clip);
+    return this.paste(clip, { x: origin.x + off.dx, y: origin.y + off.dy });
+  }
+
+  // ---- view ----
+
+  /** A12: which content layers are not drawn. */
+  setHiddenContent(hidden: ReadonlySet<string>): void { this.hiddenContent = hidden; this.cache.setHidden(hidden); this.redraw(); }
+
+  /** Centre the view on a level point. */
+  centerOn(x: number, y: number): void { this.camera.x = x; this.camera.y = y; this.redraw(); this.onState(); }
+  /** Centre on a cell. */
+  centerOnCell(c: Cell): void { this.centerOn(c.x * CELL + CELL / 2, c.y * CELL + CELL / 2); }
+  /** A10: an exact zoom, keeping the middle of the view where it is. */
+  setZoom(zoom: number): void { this.camera.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom)); this.redraw(); this.onState(); }
+
+  /** A5: the current view drawn without the tool overlay, onto a fresh canvas the size of the editor (in CSS pixels). */
+  renderView(): HTMLCanvasElement {
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(this.camera.width));
+    cv.height = Math.max(1, Math.round(this.camera.height));
+    const ctx = cv.getContext('2d') as CanvasRenderingContext2D;
+    this.paint(ctx, 1, false);
+    return cv;
   }
 
   private layersChanged(): void { this.cache.clear(); this.redraw(); this.onChange(); this.onState(); }
@@ -393,13 +474,21 @@ export class AmpEditor {
   }
 
   draw(): void {
-    const ctx = this.ctx, dpr = window.devicePixelRatio || 1, cam = this.camera;
+    this.paint(this.ctx, window.devicePixelRatio || 1, true);
+    this.onDraw();
+  }
+
+  /** Draw the whole picture onto a context; `overlay` adds the tool's marks and the playtest (the screen, not an export). */
+  private paint(ctx: CanvasRenderingContext2D, dpr: number, overlay: boolean): void {
+    const cam = this.camera;
+    const hidden = this.hiddenContent;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawBackground(ctx, cam, this.map.backdrop, this.map.parallax);
-    drawGrid(ctx, cam);
+    if (this.gridOn) drawGrid(ctx, cam, this.gridAlpha);
     const env = { ctx, atlas: this.atlas };
     const at = (x: number, y: number): [number, number] => cam.toScreen(x * 32, (y + 1) * 32);
-    const skip = this.playtest.active ? (c: { id: string }): boolean => c.id === 'movers' : undefined;
+    const playing = this.playtest.active;
+    const skip = playing || hidden.size ? (c: { id: string; layer: string }): boolean => (playing && c.id === 'movers') || hidden.has(c.layer) : undefined;
     // Overlay maps: the real game level, dimmed and non-editable, so the edits (erase/clone/hide) have context.
     if (this.baseCache && this.baseMap) {
       ctx.save();
@@ -415,6 +504,7 @@ export class AmpEditor {
     this.cache.draw(ctx, cam);
     drawLive(env, this.map, at, 32 * cam.zoom, 'over', cam.visible(), skip);
     drawCourse(ctx, cam, this.map);
+    if (!overlay) return;
     // the player, trail and HUD sit over the map during playtest; the tool overlay still shows so you can keep building
     if (this.playtest.active) this.playtest.draw(ctx, cam, this.atlas);
     this.tool.overlay?.(this.api, ctx, this.hover);
