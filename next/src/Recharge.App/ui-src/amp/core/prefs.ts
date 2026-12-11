@@ -21,9 +21,10 @@ export const VIEW_KINDS: Array<{ id: string; label: string; layers: string[] }> 
   { id: 'movers', label: 'Movers', layers: ['movers'] },
 ];
 
-/** `snap` (B2): the snap step for off-grid values (0 off); `ghost` (B5): the brush ghost under the pointer; `notes` (B4): note pins shown. */
-export interface ViewPrefs { grid: boolean; gridAlpha: number; minimap: boolean; hidden: string[]; snap: number; ghost: boolean; notes: boolean }
-export const DEFAULT_PREFS = (): ViewPrefs => ({ grid: true, gridAlpha: 1, minimap: false, hidden: [], snap: DEFAULT_SNAP, ghost: true, notes: true });
+/** `snap` (B2): the snap step for off-grid values (0 off); `ghost` (B5): the brush ghost under the pointer; `notes` (B4): note pins shown;
+ *  `safeColors` (G9): colour-blind safe overlay colours. */
+export interface ViewPrefs { grid: boolean; gridAlpha: number; minimap: boolean; hidden: string[]; snap: number; ghost: boolean; notes: boolean; safeColors: boolean }
+export const DEFAULT_PREFS = (): ViewPrefs => ({ grid: true, gridAlpha: 1, minimap: false, hidden: [], snap: DEFAULT_SNAP, ghost: true, notes: true, safeColors: false });
 
 const clamp01 = (n: number): number => Math.max(0, Math.min(1, n));
 
@@ -40,6 +41,7 @@ export function readPrefs(store: DraftStore): ViewPrefs {
     snap: SNAP_STEPS.includes(raw.snap as (typeof SNAP_STEPS)[number]) ? (raw.snap as number) : d.snap,
     ghost: typeof raw.ghost === 'boolean' ? raw.ghost : d.ghost,
     notes: typeof raw.notes === 'boolean' ? raw.notes : d.notes,
+    safeColors: typeof raw.safeColors === 'boolean' ? raw.safeColors : d.safeColors,
   };
 }
 

@@ -11,6 +11,7 @@
  */
 import type { AmpMap } from '../core/map.js';
 import { CELL, type Cell } from '../core/types.js';
+import { courseColorAt } from '../core/palette.js';
 
 export const COURSE = 'course';
 
@@ -29,7 +30,7 @@ export const RESET_LIFT = END_LIFT;
 
 export const CURRENCIES: Array<[string, string]> = [['Cash', 'Cash'], ['GreenPower', 'Green power'], ['AtomicPower', 'Nuclear power'], ['CloneDust', 'Clone dust'], ['RedPower', 'Red power'], ['BluePower', 'Blue power']];
 /** The old editor's course colours, by course number. */
-export const COURSE_COLORS = ['#41f88d', '#4fc3ff', '#ffb347', '#ff6fd8', '#c792ea', '#f5e663', '#7ee0c3', '#ff8a80'];
+export { COURSE_COLORS } from '../core/palette.js';
 
 export type Part = 'start' | 'end' | 'screen' | 'reset' | 'meta' | 'spawn' | 'xspawn';
 export interface Reward { currency: string; amount: number }
@@ -88,7 +89,8 @@ export const completeCourses = (map: AmpMap): CourseData[] => courses(map).filte
 export const courseById = (map: AmpMap, id: unknown): CourseData | undefined => courses(map).find((c) => c.id === id);
 /** The number a course shows ("Course 2"): its place among the map's courses. */
 export const courseNumber = (map: AmpMap, id: string): number => courses(map).findIndex((c) => c.id === id) + 1;
-export const courseColor = (map: AmpMap, id: string): string => COURSE_COLORS[Math.max(0, courseNumber(map, id) - 1) % COURSE_COLORS.length];
+/** G9: the colour comes from the palette (the colour-blind safe set when that view option is on). */
+export const courseColor = (map: AmpMap, id: string): string => courseColorAt(courseNumber(map, id));
 export const isLinked = (map: AmpMap, id: unknown): boolean => !!courseById(map, id);
 export const linkLabel = (map: AmpMap, id: string): string => (courseById(map, id) ? 'Course ' + courseNumber(map, id) : '');
 export const nextCourseN = (map: AmpMap): number => courses(map).reduce((m, c) => Math.max(m, c.n), 0) + 1;

@@ -6,6 +6,8 @@ import type { Brush, OptionCtx, OptionDef } from '../content/types.js';
 import { THUMB_PATH, arrowTiles } from '../content/arrows.js';
 import { rotMatrix } from '../content/sink.js';
 import { parseKey } from '../core/types.js';
+import { cellReadout } from '../core/goto.js';
+import { opacityOf, opacityText } from '../core/layerview.js';
 import { parseCourseKey } from '../content/coursedata.js';
 import type { AmpEditor } from '../editor.js';
 import { TOOLS, TOOL_GROUPS } from '../tools/index.js';
@@ -53,6 +55,7 @@ const TOOL_ICONS: Record<string, string> = {
   ellipseFill: '<ellipse cx="10" cy="10" rx="7" ry="5" fill="currentColor" stroke="none"/>',
   measure: '<path d="M3.5 13.5 L13.5 3.5 L16.5 6.5 L6.5 16.5 Z"/><path d="M7 10 L8.5 11.5 M9.5 7.5 L11 9 M12 5 L13.5 6.5"/>',
   note: '<path d="M10 17 C10 17 4.5 11.5 4.5 8 A5.5 5.5 0 0 1 15.5 8 C15.5 11.5 10 17 10 17 Z"/><circle cx="10" cy="8" r="1.8"/>',
+  stamp: '<path d="M7.5 3.5 H12.5 V8 L14.5 10.5 H5.5 L7.5 8 Z"/><path d="M4 13 H16 V15.5 H4 Z"/>',
   replace: '<path d="M4 7.5 H13"/><path d="M11 5.5 L13 7.5 L11 9.5"/><path d="M16 12.5 H7"/><path d="M9 10.5 L7 12.5 L9 14.5"/>',
 };
 
@@ -402,7 +405,8 @@ export function statusBar(editor: AmpEditor): Panel {
     refresh() {
       hint.textContent = editor.tool.hint + '  ·  Space/right-drag: pan  ·  wheel: zoom  ·  Ctrl+Z / Ctrl+Y: undo / redo  ·  ?: all keys';
       const c = editor.hover;
-      pos.textContent = c ? 'cell ' + c.x + ', ' + c.y : '';
+      // G6: the cell and its level position
+      pos.textContent = cellReadout(c);
       const n = editor.counts();
       counts.textContent = 'blocks ' + (n.blocks || 0) + ' · spikes ' + (n.spikes || 0) + ' · vines ' + (n.vines || 0) + ' · moss ' + (n.moss || 0) + ' · objects ' + (n.objects || 0) + ' · movers ' + (n.movers || 0) + ' · triggers ' + (n.triggers || 0) + ' · arrows ' + (n.arrows || 0) + ' · scenery ' + (n.deco || 0);
       zoom.textContent = Math.round(editor.camera.zoom * 100) + '%';
@@ -549,11 +553,17 @@ export function layersPanel(editor: AmpEditor): Panel {
           b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
           return b;
         };
+        // G1: how strongly the layer is drawn (editor view only, never saved in the map)
+        const op = opacityOf(editor.layerOpacity, l.id);
+        const fade = h('input', { className: 'amp-range amp-layer-opacity', attrs: { type: 'range', min: '0.1', max: '1', step: '0.05', value: String(op), 'aria-label': 'Opacity of ' + l.name, title: 'Opacity in the editor: ' + opacityText(op) + ' (view only)' } });
+        fade.addEventListener('click', (e) => e.stopPropagation());
+        fade.addEventListener('input', () => { editor.setLayerOpacity(l.id, Number(fade.value)); fade.title = 'Opacity in the editor: ' + opacityText(Number(fade.value)) + ' (view only)'; });
         const row = h('div', { className: 'amp-layer' + (l.id === editor.state.layer ? ' is-active' : '') + (l.visible ? '' : ' is-hidden') },
           btn(l.visible ? '◉' : '○', l.visible ? 'Hide this layer' : 'Show this layer', () => editor.toggleLayer(l.id, 'visible'), l.visible),
           btn(l.locked ? '▣' : '□', l.locked ? 'Unlock this layer' : 'Lock this layer (no edits)', () => editor.toggleLayer(l.id, 'locked'), l.locked),
           h('span', { className: 'amp-layer-name', text: l.name, attrs: { title: 'Paint on this layer (double-click to rename)' } }),
           h('span', { className: 'amp-layer-role', text: ROLE_LABEL[l.role] }),
+          fade,
           btn('▲', 'Move up (drawn later)', () => editor.shiftLayer(l.id, 1)),
           btn('▼', 'Move down (drawn earlier)', () => editor.shiftLayer(l.id, -1)),
           btn('✕', 'Delete this layer and everything in it', () => { if (editor.map.layerDefs.filter((x) => x.role === l.role).length > 1) editor.dropLayer(l.id); }));

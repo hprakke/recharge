@@ -248,9 +248,9 @@ test('A9.1 view prefs default, clamp and survive a round trip', () => {
   const s = memStore();
   assert.deepEqual(prefs.readPrefs(s), prefs.DEFAULT_PREFS());
   prefs.writePrefs(s, { grid: false, gridAlpha: 0.4, minimap: true, hidden: ['tiles'] });
-  assert.deepEqual(prefs.readPrefs(s), { grid: false, gridAlpha: 0.4, minimap: true, hidden: ['tiles'], snap: 16, ghost: true, notes: true });
+  assert.deepEqual(prefs.readPrefs(s), { grid: false, gridAlpha: 0.4, minimap: true, hidden: ['tiles'], snap: 16, ghost: true, notes: true, safeColors: false });
   s.setItem(prefs.PREFS_KEY, '{"gridAlpha":7,"hidden":["nope","movers"]}');
-  assert.deepEqual(prefs.readPrefs(s), { grid: true, gridAlpha: 1, minimap: false, hidden: ['movers'], snap: 16, ghost: true, notes: true });
+  assert.deepEqual(prefs.readPrefs(s), { grid: true, gridAlpha: 1, minimap: false, hidden: ['movers'], snap: 16, ghost: true, notes: true, safeColors: false });
 });
 
 test('A10.1 zoom presets and readout', () => {

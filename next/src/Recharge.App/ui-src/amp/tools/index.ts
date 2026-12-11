@@ -12,10 +12,12 @@ import { ellipseFillTool, ellipseTool, frameTool, lineTool } from './shapes.js';
 import { replaceTool } from './replace.js';
 import { measureTool } from './measure.js';
 import { noteTool } from './note.js';
+import { stampTool } from './stamp.js';
 import type { Tool } from './types.js';
 
 // Group the existing tools (the shape and replace tools carry their own group).
 select.group = 'Select'; pick.group = 'Select'; measureTool.group = 'Select'; noteTool.group = 'Select';
+stampTool.group = 'Draw';
 paint.group = 'Draw'; erase.group = 'Draw'; fill.group = 'Draw';
 rectangle.group = 'Shapes';
 arrowTool.group = 'Paths'; zipPathTool.group = 'Paths';
@@ -23,7 +25,7 @@ startGate.group = endGate.group = resetGate.group = spawnPoint.group = extraSpaw
 
 export const TOOLS: Tool[] = [
   select, pick, measureTool, noteTool,
-  paint, erase, fill, replaceTool,
+  paint, erase, fill, replaceTool, stampTool,
   rectangle, frameTool, lineTool, ellipseTool, ellipseFillTool,
   arrowTool, zipPathTool,
   startGate, endGate, resetGate, spawnPoint, extraSpawn,

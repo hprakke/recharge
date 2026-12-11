@@ -8,7 +8,7 @@ import {
 } from './content/coursedata.js';
 import { LIFT, OBJECTS, isCheckpoint, trigOf, type PlacedObject } from './content/objects.js';
 
-const COLORS = { spawn: '#5ec8f0', reset: '#f0a040', checkpoint: '#5ec8f0', courseCheckpoint: '#ffb347' };
+import { gateColor } from './core/palette.js';
 
 // ---- the course screen's board: the game's board image, 9-sliced as its UI stretches it ----
 let board: HTMLImageElement | null = null, boardAsked = false;
@@ -97,7 +97,7 @@ export function drawCourse(ctx: CanvasRenderingContext2D, cam: Camera, map: AmpM
     }
     if (c.start) drawGate(ctx, cam, startPoint(c.start), START_BOX, col, 'START ' + n);
     if (c.end) drawGate(ctx, cam, endPoint(c.end), END_BOX, col, 'END ' + n);
-    if (z >= 0.15) for (const r of c.resets) drawGate(ctx, cam, resetPoint(r.cell), RESET_BOX, COLORS.reset, 'TIMER RESET');
+    if (z >= 0.15) for (const r of c.resets) drawGate(ctx, cam, resetPoint(r.cell), RESET_BOX, gateColor('reset'), 'TIMER RESET');
   });
   ctx.restore();
 
@@ -111,7 +111,7 @@ export function drawCourse(ctx: CanvasRenderingContext2D, cam: Camera, map: AmpM
       if (!isCheckpoint(o?.t)) continue;
       const cell = parseKey(key), pos: World = { x: cell.x * CELL + CELL / 2, y: cell.y * CELL + LIFT[o.t] };
       const link = o.course ? courseById(map, o.course) : undefined, cc = o.t === 'courseCheckpoint';
-      const col = link ? courseColor(map, link.id) : cc ? COLORS.courseCheckpoint : COLORS.checkpoint;
+      const col = link ? courseColor(map, link.id) : cc ? gateColor('courseCheckpoint') : gateColor('checkpoint');
       const t = trigOf(o);
       drawGate(ctx, cam, pos, t, col, (cc ? 'COURSE CHECKPOINT' : 'CHECKPOINT') + (link ? ' · COURSE ' + courseNumber(map, link.id) : cc ? ' · ANY COURSE' : ''));
       const g = link && (link.start ? { p: startPoint(link.start), b: START_BOX } : link.end ? { p: endPoint(link.end), b: END_BOX } : null);
@@ -126,6 +126,6 @@ export function drawCourse(ctx: CanvasRenderingContext2D, cam: Camera, map: AmpM
   }
 
   const spawn = gate(map, 'spawn');
-  if (spawn) drawGate(ctx, cam, spawnPoint(spawn), SPAWN_BOX, COLORS.spawn, 'SPAWN');
-  for (const s of extraSpawns(map)) drawGate(ctx, cam, spawnPoint(s.cell as Cell), SPAWN_BOX, COLORS.spawn, 'SPAWN ' + s.i);
+  if (spawn) drawGate(ctx, cam, spawnPoint(spawn), SPAWN_BOX, gateColor('spawn'), 'SPAWN');
+  for (const s of extraSpawns(map)) drawGate(ctx, cam, spawnPoint(s.cell as Cell), SPAWN_BOX, gateColor('spawn'), 'SPAWN ' + s.i);
 }

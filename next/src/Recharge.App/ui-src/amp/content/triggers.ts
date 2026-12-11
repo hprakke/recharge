@@ -11,6 +11,7 @@ import type { AmpMap } from '../core/map.js';
 import { eachLayer } from '../core/layers.js';
 import { CELL, parseKey, type Json } from '../core/types.js';
 import type { JsonSink } from './sink.js';
+import { triggerColor } from '../core/palette.js';
 import { ampLayer, boolOption, numberOption, selectOption, textOption, type Brush, type ContentType, type DrawEnv, type OptionDef } from './types.js';
 
 export const TRIGGERS = 'triggers';
@@ -255,10 +256,12 @@ export const triggers: ContentType = {
   },
   draw(env: DrawEnv, _map, _x, _y, value, sx, sy, size) {
     const t = norm(value), d = TRIGGER_KINDS[kindOf(t)], ctx = env.ctx, k = size / CELL;
+    // G9: the colour-blind safe set when that view option is on
+    const col = triggerColor(kindOf(t), d.color);
     const cx = sx + size / 2, cy = sy + size / 2, w = t.w * k, h = t.h * k;
     ctx.save();
-    ctx.strokeStyle = d.color;
-    ctx.fillStyle = d.color + '22';
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col + '22';
     ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
     ctx.setLineDash([6, 4]);
     ctx.lineWidth = 1.5;
@@ -282,9 +285,9 @@ export const triggers: ContentType = {
       const bx = cx - w / 2 + 3, by = cy - h / 2 + 3;
       ctx.fillStyle = 'rgba(12,16,12,0.82)';
       ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = d.color;
+      ctx.strokeStyle = col;
       ctx.strokeRect(bx, by, bw, bh);
-      ctx.fillStyle = d.color;
+      ctx.fillStyle = col;
       ctx.save();
       ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.clip();
       ctx.fillText(text, bx + 6, by + bh / 2 + 0.5);
