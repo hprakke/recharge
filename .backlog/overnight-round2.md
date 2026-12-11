@@ -40,14 +40,14 @@ Same rules as round 1 (local only, no live writes, no game runs, tests for every
 - [ ] E10. Channel categories collapse, remembered per server
 
 ## In-game (F) — built + staged, in-game check pending the user
-- [ ] F1. Emote wheel (hold a key, pick an emote shown over your head to others)
-- [ ] F2. Event feed for Battle Royale / Infection / KotH (who got whom, who took the hill)
-- [ ] F3. Tab player-list overlay with ping, rank and score
-- [ ] F4. Host settings: round time, zone speed, KotH target, race laps
-- [ ] F5. Spectator camera: cycle through live players
-- [ ] F6. Split comparison against your best (green ahead / red behind) on the speedrun timer
-- [ ] F7. Lobby chat timestamps toggle
-- [ ] F8. Ready-check before a round starts
+- [x] F1. Emote wheel (hold a key, pick an emote shown over your head to others)
+- [x] F2. Event feed for Battle Royale / Infection / KotH (who got whom, who took the hill)
+- [x] F3. Tab player-list overlay with ping, rank and score
+- [x] F4. Host settings: round time, zone speed, KotH target, race laps
+- [x] F5. Spectator camera: cycle through live players
+- [x] F6. Split comparison against your best (green ahead / red behind) on the speedrun timer
+- [x] F7. Lobby chat timestamps toggle
+- [x] F8. Ready-check before a round starts
 
 ## App shell (H)
 - [x] H1. First-launch tour (a few highlighted steps, skippable, never again once done)
