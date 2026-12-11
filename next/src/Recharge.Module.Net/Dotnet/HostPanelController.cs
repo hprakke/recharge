@@ -696,7 +696,7 @@ internal class HostPanelController : MonoBehaviour
 	private Movement _localMovement;
 
 	/// <summary>No pause-menu row for DOTnet: in a lobby, F4 in the pause menu opens its panel (Ready / Host Panel, Leave Lobby, Colour).</summary>
-	public const Key PanelKey = Key.F4;
+	public static string PanelKey => MpKeys.Name("lobbyPanel"); // F4 by default (keys.txt, M8)
 	private bool _wasInLobby;
 
 	private void HandlePanelKey(MpNetworkManager mgr)
@@ -706,7 +706,7 @@ internal class HostPanelController : MonoBehaviour
 			mgr.ChatLines.Add("[DOTnet] In the pause menu, press " + PanelKey + " for Ready, the Host Panel and Leave Lobby.");
 		_wasInLobby = inLobby;
 		var kb = Keyboard.current;
-		if (!inLobby || kb == null || !kb[PanelKey].wasPressedThisFrame) return;
+		if (!inLobby || kb == null || !MpKeys.Pressed(kb, "lobbyPanel")) return;
 		if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "MainMenu") return;
 		var main = MpNetworkManager.LatestMainBit;
 		var panel = MpNetworkManager.LatestMpPanel;
@@ -723,7 +723,7 @@ internal class HostPanelController : MonoBehaviour
 		if (mgr == null) return;
 		HandlePanelKey(mgr);
 		var kb6 = Keyboard.current;
-		if (kb6 != null && kb6[Key.F6].wasPressedThisFrame) RankedUi.TogglePanel();
+		if (kb6 != null && MpKeys.Pressed(kb6, "ranks")) RankedUi.TogglePanel();
 		if (RankedUi.PanelOpen && kb6 != null && kb6[Key.Escape].wasPressedThisFrame) RankedUi.ClosePanel();
 
 		mgr.OnGameMessage -= OnGameMessage;
@@ -1530,7 +1530,9 @@ internal class HostPanelController : MonoBehaviour
 	// ---- ready check (F8) ----------------------------------------------------------------------------------------
 	// The host asks; everyone answers with Y (ready) or N (not ready) while the prompt shows. Every client keeps the
 	// same Recharge.Net ReadyCheck from the answers; the host decides the outcome (rc_end) and starts the round on a pass.
-	public const Key ReadyYesKey = Key.Y, ReadyNoKey = Key.N;
+	// Y / N by default (keys.txt, M8).
+	public static string ReadyYesKey => MpKeys.Name("readyYes");
+	public static string ReadyNoKey => MpKeys.Name("readyNo");
 	private Recharge.Net.ReadyCheck _check;
 	private int _checkSeq;
 	private bool _readyCheckPassed;
@@ -1592,8 +1594,8 @@ internal class HostPanelController : MonoBehaviour
 		bool mine = _check.Players.Contains(mgr.LocalPlayerId);
 		if (mine && _check.Result == Recharge.Net.ReadyCheck.State.Pending && _check.AnswerOf(mgr.LocalPlayerId) == null && kb != null && !TypingInChat())
 		{
-			if (kb[ReadyYesKey].wasPressedThisFrame) SendAndApply(mgr, new JObject { ["k"] = "rc_ans", ["id"] = _check.Id, ["ok"] = true });
-			else if (kb[ReadyNoKey].wasPressedThisFrame) SendAndApply(mgr, new JObject { ["k"] = "rc_ans", ["id"] = _check.Id, ["ok"] = false });
+			if (MpKeys.Pressed(kb, "readyYes")) SendAndApply(mgr, new JObject { ["k"] = "rc_ans", ["id"] = _check.Id, ["ok"] = true });
+			else if (MpKeys.Pressed(kb, "readyNo")) SendAndApply(mgr, new JObject { ["k"] = "rc_ans", ["id"] = _check.Id, ["ok"] = false });
 		}
 		if (mgr.IsHost)
 		{

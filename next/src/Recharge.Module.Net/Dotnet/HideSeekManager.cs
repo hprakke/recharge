@@ -43,6 +43,9 @@ internal sealed class HideSeekManager
 	private bool _tag;
 	private int _lastTagger = -1;                                   // Tag: the new "it" can't tag them straight back
 	private readonly Dictionary<int, float> _itSeconds = new Dictionary<int, float>();
+	// Tags passed on (Tag), players caught (Hide & Seek) or infected (Infection) per player, for the MVP (M6).
+	private readonly Dictionary<int, int> _scored = new Dictionary<int, int>();
+	private bool _resultsShown;
 	private const float TagFreeze = 1.5f;
 
 	// Tagging range in world units. Players are ~1 unit tall; 2 units is roughly "touching".
@@ -77,6 +80,8 @@ internal sealed class HideSeekManager
 		_inf = _infection ? new Recharge.Net.InfectionRules((players ?? Enumerable.Empty<int>()).Append(localId), seekerId) : null;
 		_lastTagger = -1;
 		_itSeconds.Clear();
+		_scored.Clear();
+		_resultsShown = false;
 		Active = true;
 		_localId = localId;
 		_localMovement = localMovement;
@@ -184,6 +189,7 @@ internal sealed class HideSeekManager
 		{
 			// Only the current "it" can pass it on: a late or crossed tag from someone else is ignored.
 			if (from >= 0 && !_seekers.Contains(from)) return;
+			if (from >= 0 && from != target) Scored(from);
 			_seekers.Clear();
 			_seekers.Add(target);
 			_lastTagger = from;
@@ -194,15 +200,44 @@ internal sealed class HideSeekManager
 			// Only an infected player infects, and only someone in the round who isn't infected yet.
 			if (from < 0 || !_inf.Infect(target, from)) return;
 			_seekers.Add(target);
+			Scored(from);
 			_events.Add(Recharge.Net.MatchEvent.Scored(_clock, from, target));
 			_feed.Add(Recharge.Net.EventFeed.Infected(NameOf(from), NameOf(target)), Time.unscaledTime);
 			_tagCooldown = TagCooldown;
 		}
 		else
 		{
-			_seekers.Add(target);
+			if (_seekers.Add(target) && from >= 0) Scored(from);
 			_tagCooldown = TagCooldown;
 		}
+	}
+
+	private void Scored(int id) => _scored[id] = (_scored.TryGetValue(id, out var n) ? n : 0) + 1;
+
+	// The results screen (M6), once per round when it ends: places, each player's count, and the mode's MVP (Recharge.Net's
+	// RoundMvp: most tags / catches / infections).
+	private void ShowResults()
+	{
+		if (_resultsShown || _phase != Phase.Over) return;
+		_resultsShown = true;
+		var places = Placements();
+		string one = _tag ? "tag" : _infection ? "infection" : "catch", many = _tag ? "tags" : _infection ? "infections" : "catches";
+		var rows = places.OrderBy(kv => kv.Value).ThenBy(kv => kv.Key).Select(kv =>
+		{
+			int n = _scored.TryGetValue(kv.Key, out var c) ? c : 0;
+			return new MpResultsScreen.Row
+			{
+				Place = kv.Value,
+				Name = NameOf(kv.Key),
+				Time = _tag ? Mathf.FloorToInt(ItSeconds(kv.Key)) + "s it" : _infection ? (_inf.IsInfected(kv.Key) ? "infected" : "survived") : (_seekers.Contains(kv.Key) ? "seeker" : "hider"),
+				Detail = n + " " + (n == 1 ? one : many),
+				Mine = kv.Key == _localId,
+			};
+		}).ToList();
+		var mvp = _tag ? Recharge.Net.RoundMvp.Tag(_scored, places) : _infection ? Recharge.Net.RoundMvp.Infection(_scored, places) : Recharge.Net.RoundMvp.HideAndSeek(_scored, places);
+		string title = _tag ? "TAG" : _infection ? "INFECTION" : "HIDE & SEEK";
+		string rule = _tag ? "least time as it wins" : _infection ? "the last survivor wins" : (_hidersWon ? "the hiders won" : "the seekers won");
+		MpResultsScreen.Show(title, rule + " · click to close", rows, "", mvp?.Line(NameOf(mvp.Id)));
 	}
 
 	// Tag: the player who spent the least time as "it" (ourselves included).
@@ -334,6 +369,7 @@ internal sealed class HideSeekManager
 
 	private void UpdateHud()
 	{
+		ShowResults();
 		if (_hudText == null) return;
 		int secs = Mathf.CeilToInt(Mathf.Max(0f, _timer));
 		bool seeker = LocalIsSeeker;

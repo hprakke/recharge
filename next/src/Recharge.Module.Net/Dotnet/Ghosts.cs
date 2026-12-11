@@ -250,6 +250,7 @@ internal static class MpGhostManager
 		public string AvatarPath; // hub path, requested from MpImageCache
 		public string BannerPath;
 		public Color BannerTint = Color.white; // bannerColor; white when none
+		public float LabelAlpha = 1f; // the label's own opacity before the name tag fade (M3)
 	}
 
 	// Copied from the local player: Sprite (which carries the dash indicators
@@ -442,12 +443,19 @@ internal static class MpGhostManager
 			g.Look = look;
 			UpdateLabel(g, g.NameColor);
 		}
-		bool picture = ApplyPicture(g);
-		ApplyNameplatePart(g.BannerSr, g.BannerPath, 54f, g.BannerTint, MpDisplay.BannerAlpha);
+		// Name tags fade with distance, or are always shown / hidden (M3, MpNameTags).
+		float fade = g.Root != null ? MpNameTags.Alpha(g.Root.transform.position) : 1f;
+		bool picture = ApplyPicture(g, fade);
+		ApplyNameplatePart(g.BannerSr, g.BannerPath, 54f, g.BannerTint, MpDisplay.BannerAlpha * fade);
 		if (g.Look != null && g.Look.AnimatedName && Time.unscaledTime >= g.NextLabelTick)
 		{
 			g.NextLabelTick = Time.unscaledTime + 0.05f;
 			UpdateLabel(g, g.NameColor);
+		}
+		if (g.Label != null)
+		{
+			g.Label.enabled = fade > 0.01f;
+			g.Label.alpha = g.LabelAlpha * fade;
 		}
 		LayoutNameplate(g, picture);
 	}
@@ -470,11 +478,11 @@ internal static class MpGhostManager
 	}
 
 	// The picture left of the name, cut to the player's avatar shape, its profile frame drawn over the edge.
-	private static bool ApplyPicture(GhostEntry g)
+	private static bool ApplyPicture(GhostEntry g, float fade)
 	{
 		var sr = g.PfpSr;
 		if (sr == null) return false;
-		float alpha = MpDisplay.PfpAlpha;
+		float alpha = MpDisplay.PfpAlpha * fade;
 		Sprite pic = null;
 		if (!string.IsNullOrEmpty(g.AvatarPath) && alpha > 0.01f)
 		{
@@ -585,6 +593,8 @@ internal static class MpGhostManager
 			tm.text = g.LabelText;
 			tm.color = nameColor;
 		}
+		// The markup carries its own alpha; a plain name uses the colour's. The fade (M3) multiplies this each frame.
+		g.LabelAlpha = tm.richText ? 1f : nameColor.a;
 	}
 
 	private static GhostEntry Spawn(string name, Vector3 spawnPos, Color nameColor, string[] stops, string skinFolder)

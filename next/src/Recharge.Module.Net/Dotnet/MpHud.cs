@@ -112,8 +112,9 @@ internal static class MpHudKit
 }
 
 /// <summary>
-/// The map-end results screen for multiplayer races (I7): a dimmed overlay with a row per racer (place, name, time,
-/// gap to the winner) and the local player's splits. Closes on a click or after <see cref="Seconds"/>.
+/// The round results screen (I7, M6): a dimmed overlay with a row per player (place, name, the mode's number, a detail),
+/// the round's MVP for that mode (Recharge.Net's RoundMvp) and a footer. Race, King of the Hill, Tag, Infection and
+/// Hide &amp; Seek show it. Closes on a click or after <see cref="Seconds"/>.
 /// </summary>
 internal static class MpResultsScreen
 {
@@ -137,7 +138,8 @@ internal static class MpResultsScreen
 		_root = null;
 	}
 
-	public static void Show(string title, string subtitle, IList<Row> rows, string footer)
+	/// <param name="mvp">the MVP line ("MVP · Most tags: Ana (5 tags)"), or null for none</param>
+	public static void Show(string title, string subtitle, IList<Row> rows, string footer, string mvp = null)
 	{
 		Close();
 		_root = new GameObject("MpResults", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -161,15 +163,18 @@ internal static class MpResultsScreen
 		var centre = new Vector2(0.5f, 0.5f);
 		var t = _root.transform;
 		int shown = Mathf.Min(rows.Count, 10);
-		float height = 200 + shown * 44 + 60;
+		float mvpRoom = string.IsNullOrEmpty(mvp) ? 0f : 48f;
+		float height = 200 + mvpRoom + shown * 44 + 60;
 		MpHudKit.Box(t, "Window", centre, Vector2.zero, new Vector2(900, height), new Color(0.07f, 0.08f, 0.09f, 0.96f));
 		float top = height / 2f;
 		MpHudKit.Text(t, "Title", centre, new Vector2(0, top - 50), new Vector2(860, 60), 52, TextAlignmentOptions.Center).text = "<color=#ffd166>" + title + "</color>";
 		MpHudKit.Text(t, "Subtitle", centre, new Vector2(0, top - 100), new Vector2(860, 34), 24, TextAlignmentOptions.Center).text = "<color=#ffffffaa>" + subtitle + "</color>";
+		if (mvpRoom > 0f)
+			MpHudKit.Text(t, "Mvp", centre, new Vector2(0, top - 148), new Vector2(860, 40), 28, TextAlignmentOptions.Center).text = "<color=#ffd166>" + mvp + "</color>";
 		for (int i = 0; i < shown; i++)
 		{
 			var r = rows[i];
-			float y = top - 160 - i * 44;
+			float y = top - 160 - mvpRoom - i * 44;
 			string color = r.Mine ? "#ffd166" : "#ffffff";
 			string medal = r.Place == 1 ? "#ffd166" : r.Place == 2 ? "#d9dde2" : r.Place == 3 ? "#e0a070" : "#ffffff99";
 			MpHudKit.Text(t, "Place", centre, new Vector2(-380, y), new Vector2(80, 40), 30, TextAlignmentOptions.Center).text = "<color=" + medal + ">" + r.Place + "</color>";

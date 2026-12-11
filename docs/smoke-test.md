@@ -38,6 +38,8 @@ Known, expected in logged-out runs: `account.me` / `social.request` fail with "n
 | G4 | Skinmod: apply a skin | player renders with the skin, correct ability indicators |
 | G5 | DOTnet: host a lobby | host panel opens, no exceptions in log |
 | G5b | DOTnet lobby (local relay + `tools/shadow-bot.js`): hold B and pick an emote, hold Tab, press V, type `/ts`, `/set laps 2`, `/rc` | emote shows over your head; player list shows ping/rank/score; V watches the bot (Shift+V back); chat lines get times; `/rc` prompts Y/N and starts the round when all are ready |
+| G5c | Keys file + single-player overlays: after one launch open `<game>/Recharge/Mods/recharge.multiplayer/keys.txt`; in a world press F2, F3, F1, F5/F9 | the file lists every action with its default (B, Tab, V, Y, N, F1-F9, LeftAlt) and phrase1-8; F2 shows the course bests table (running course marked, sum of bests); F3 shows the input display lighting up with movement/jump/dash; F1 toasts the name tag mode; F5/F9 save/load position. Set `emote = V` and relaunch: the log has `[Keys] keys.txt: spectate: ...`, a toast says so on entering a world, and B no longer opens the wheel |
+| G5d | DOTnet lobby with the bot: walk away from it, F1 cycles; hold Alt and press 1; play a Tag (or KotH / Race / Infection) round to the end | the bot's name fades out with distance (F1: always / hidden / fade); Alt shows the phrase hint and Alt+1 sends "Good game!" as a chat line (spam is rate limited); F5 in the lobby says practice is off in multiplayer; the round ends with the results screen and an "MVP · ..." line (most tags / longest on the hill / fastest lap / most infections) |
 | G6 | Amplifier: Test in game | map loads and plays |
 | G7 | Close from the app | game exits, `game.running` false |
 

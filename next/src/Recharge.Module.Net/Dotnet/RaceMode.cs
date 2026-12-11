@@ -188,7 +188,11 @@ internal sealed class RaceMode
 		}).ToList();
 		string splits = _mine.Times.Count == 0 ? "No checkpoints taken."
 			: "Your splits: " + string.Join("  ·  ", _mine.Splits().Select((s, i) => (i + 1) + ") " + RaceMath.Format(s)));
-		MpResultsScreen.Show("RACE RESULTS", _board.Checkpoints + " checkpoint" + (_board.Checkpoints == 1 ? "" : "s") + " · click to close", rows, splits);
+		// MVP (M6): the fastest lap, or the fastest run in a one-lap race (Recharge.Net's RoundMvp).
+		var times = _board.Racers.ToDictionary(id => id, id => _board.Times(id));
+		var mvp = RoundMvp.FastestLap(times, Mathf.Max(1, _board.Checkpoints / Mathf.Max(1, _laps)), _laps);
+		MpResultsScreen.Show("RACE RESULTS", _board.Checkpoints + " checkpoint" + (_board.Checkpoints == 1 ? "" : "s") + " · click to close", rows, splits,
+			mvp?.Line(MpHudKit.NameOf(mvp.Id, _localId)));
 	}
 
 	private void Draw()
