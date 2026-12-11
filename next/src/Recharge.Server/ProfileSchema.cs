@@ -30,7 +30,7 @@ namespace Recharge.Server
         /// <summary>#15: frames built from parts, m-&lt;pattern&gt;-&lt;weight&gt;[-gap][-spin]. Mirrors ui-src/profile/frameParts.ts.</summary>
         public static IEnumerable<string> ModularFrameIds()
         {
-            foreach (var p in new[] { "solid", "gradient", "half", "stripes", "dashed", "dotted", "segments", "arc", "comet" })
+            foreach (var p in new[] { "solid", "gradient", "half", "stripes", "dashed", "dotted", "segments", "arc", "comet", "zigzag", "double" })
             foreach (var w in new[] { "thin", "normal", "thick" })
             foreach (var gap in new[] { false, true })
             foreach (var spin in new[] { false, true })

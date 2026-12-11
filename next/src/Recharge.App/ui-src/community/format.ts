@@ -448,6 +448,8 @@ export interface Ring {
   weight: number;
   /** A dark gap between the ring and the picture. */
   gap: boolean;
+  /** A CSS mask-image for the ring box (modular zigzag and double-line frames); built from numbers only. */
+  mask?: string;
 }
 
 const SOLID: Record<string, string> = {

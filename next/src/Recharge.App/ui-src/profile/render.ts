@@ -369,9 +369,12 @@ export function paintAvatar(root: HTMLElement, o: AvatarOptions): void {
     root.style.setProperty('--ring-w', Math.max(2, Math.round(size * ring.weight)) + 'px');
     if (ring.gap) root.classList.add('has-gap');
     if (ring.spin) root.classList.add('is-spin');
+    if (ring.mask) { root.style.setProperty('--ring-mask', ring.mask); root.classList.add('has-mask'); }
+    else root.style.removeProperty('--ring-mask');
     root.appendChild(h('span', { className: 'pavatar-ring' }, h('span', { className: 'pavatar-ring-fill' })));
   } else {
     root.style.removeProperty('--ring');
+    root.style.removeProperty('--ring-mask');
   }
   const face = h('span', { className: 'pavatar-face', attrs: { role: 'img', 'aria-label': o.username } });
   face.style.setProperty('--face', validHex(o.nameColor) || fallbackColor(o.username));
