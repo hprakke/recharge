@@ -329,3 +329,14 @@ kbd {
 .accent-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); background: var(--swatch); cursor: pointer; padding: 0; }
 .accent-swatch:hover { border-color: var(--line-hi); }
 .accent-swatch[aria-checked="true"] { border-color: var(--text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--swatch) 40%, transparent); }
+:root[data-nav="compact"] .nav-item { height: 34px; font-size: 19px; gap: 10px; }
+:root[data-nav="compact"] .nav-item.is-active::before { top: 6px; bottom: 6px; }
+
+/* Settings search and recent notifications. */
+.settings-search-empty { padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-1); color: var(--text-dim); width: fit-content; }
+.toast-history { display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow-y: auto; }
+.toast-history-row { display: flex; gap: 12px; padding: 6px 8px; border-left: 3px solid var(--line-hi); }
+.toast-history-row.th-success { border-left-color: var(--green); }
+.toast-history-row.th-error { border-left-color: var(--danger); }
+.toast-history-time { color: var(--text-dim); flex: none; }
+.is-filtered { display: none !important; }

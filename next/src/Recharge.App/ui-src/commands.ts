@@ -1,7 +1,9 @@
 /** The command palette's commands (G3) and its keys. */
 import { go } from './navigation.js';
 import { call } from './bridge.js';
-import { toast } from './components/toast.js';
+import { toast, toastHistory } from './components/toast.js';
+import { modal } from './components/modal.js';
+import { h } from './dom.js';
 import { openPalette, openShortcutSheet, type Command } from './components/palette.js';
 import { toggleSidebar } from './shell.js';
 import { navAnimEnabled, setNavAnim } from './settings/navAnim.js';
@@ -40,8 +42,21 @@ export function appCommands(): Command[] {
     { id: 'anim', label: 'Toggle animated navigation', group: 'Actions', icon: 'image', keywords: 'motion', run: () => setNavAnim(!navAnimEnabled()) },
     { id: 'glyphs', label: 'Toggle icons-only navigation', group: 'Actions', icon: 'image', keywords: 'glyph labels language', run: () => setGlyphNav(!glyphNavEnabled()) },
     { id: 'contrast', label: 'Toggle high contrast', group: 'Actions', icon: 'image', keywords: 'accessibility readable', run: () => { saveDisplay({ contrast: !displayPrefs().contrast }); } },
+    { id: 'toasts', label: 'Recent notifications', group: 'Help', icon: 'bell', keywords: 'toast messages history log', run: () => openToastHistory() },
     { id: 'keys', label: 'Keyboard shortcuts', group: 'Help', icon: 'info', keywords: 'keys hotkeys help', hint: '?', run: () => openShortcutSheet() },
   ];
+}
+
+function openToastHistory(): void {
+  const items = toastHistory();
+  const list = h('div', { className: 'toast-history' });
+  if (items.length === 0) list.appendChild(h('p', { className: 'dim', text: 'Nothing yet this session.' }));
+  for (const t of items) {
+    const row = h('div', { className: 'toast-history-row th-' + t.kind });
+    row.append(h('span', { className: 'toast-history-time', text: new Date(t.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }), h('span', { text: t.text }));
+    list.appendChild(row);
+  }
+  modal({ title: 'Recent notifications', body: list });
 }
 
 /** Ctrl+P / Ctrl+Shift+P open the palette anywhere except the Amplifier (which keeps Ctrl+P for itself if it wants). */

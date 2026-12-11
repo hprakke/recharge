@@ -87,11 +87,11 @@ existed, `[-]` dropped (reason).
 - [x] G1. Accent colour choice (green / blue / magenta / orange)
 - [x] G2. UI scale setting (90–125 %)
 - [x] G3. Command palette (Ctrl+K: jump to any page / action)
-- [ ] G4. Settings search
-- [ ] G5. Export / import app settings to a file
-- [ ] G6. Reset a settings section to defaults
-- [ ] G7. Compact sidebar labels option
-- [ ] G8. Toast history (bell shows recent toasts)
+- [x] G4. Settings search
+- [x] G5. Export / import app settings to a file
+- [x] G6. Reset a settings section to defaults
+- [x] G7. Compact sidebar labels option
+- [x] G8. Toast history (bell shows recent toasts)
 - [x] G9. High-contrast mode
 - [x] G10. Font choice (pixel / system)
 - [x] G11. Startup page choice (Home / Library / Amplifier / Community)

@@ -11,6 +11,7 @@ import { accountSection } from '../settings/account.js';
 import { aboutSection } from '../settings/about.js';
 import { profileSection } from '../profile/editor.js';
 import type { Section as Built } from '../settings/ui.js';
+import { queryWords, rowMatches } from '../settings/prefsTools.js';
 import { FOLD_STORE, openFor, parseOpen, toggleOpen, type FoldKey } from '../settings/folds.js';
 
 // #16: one settings page. Every section is a dropdown that builds itself the first time it opens; the open set is
@@ -43,10 +44,17 @@ function writeStore(open: FoldKey[]): void {
 }
 
 let built: Built[] = [];
+/** Each fold's box and opener, for the settings search (G4). */
+let mounted: Array<{ fold: Fold; box: HTMLElement; body: HTMLElement; set: (on: boolean) => void; wasOpen: () => boolean }> = [];
+let emptyNote: HTMLElement | null = null;
+let searching = false;
 
 function disposeAll(): void {
   for (const b of built) b.dispose?.();
   built = [];
+  mounted = [];
+  emptyNote = null;
+  searching = false;
 }
 
 export const settingsPage: PageModule = {
@@ -103,6 +111,7 @@ export const settingsPage: PageModule = {
         writeStore(open);
       });
       if (open.includes(fold.key)) set(true);
+      mounted.push({ fold, box, body, set, wasOpen: () => open.includes(fold.key) });
       box.append(head, body);
       list.appendChild(box);
       if (focus === fold.key) {
@@ -111,10 +120,49 @@ export const settingsPage: PageModule = {
       }
     }
     focus = null;
+    emptyNote = h('p', { className: 'settings-search-empty', hidden: true });
+    page.content.appendChild(emptyNote);
     page.content.appendChild(list);
     el.appendChild(page);
   },
   unmount(): void {
     disposeAll();
+  },
+  /** The topbar search finds settings: matching rows stay, their sections open, everything else hides. */
+  filter(query: string): void {
+    const words = queryWords(query);
+    if (words.length === 0 && !searching) return;
+    searching = words.length > 0;
+    let hits = 0;
+    for (const m of mounted) {
+      if (!searching) {
+        m.box.classList.remove('is-filtered');
+        for (const r of Array.from(m.body.querySelectorAll<HTMLElement>('.setting-row, .settings-panel'))) r.classList.remove('is-filtered');
+        m.set(m.wasOpen());
+        continue;
+      }
+      m.set(true);
+      const whole = rowMatches(m.fold.label + ' ' + m.fold.hint, words);
+      let found = 0;
+      for (const p of Array.from(m.body.querySelectorAll<HTMLElement>('.settings-panel'))) {
+        const title = p.querySelector('.panel-title')?.textContent || '';
+        const panelHit = whole || rowMatches(title, words);
+        let inPanel = 0;
+        for (const r of Array.from(p.querySelectorAll<HTMLElement>('.setting-row'))) {
+          const show = panelHit || rowMatches(r.textContent || '', words);
+          r.classList.toggle('is-filtered', !show);
+          if (show) inPanel += 1;
+        }
+        p.classList.toggle('is-filtered', inPanel === 0 && !panelHit);
+        found += inPanel + (panelHit && inPanel === 0 ? 1 : 0);
+      }
+      if (whole && found === 0) found = 1;
+      m.box.classList.toggle('is-filtered', found === 0);
+      hits += found;
+    }
+    if (emptyNote) {
+      emptyNote.hidden = !searching || hits > 0;
+      emptyNote.textContent = 'No setting matches "' + query.trim() + '".';
+    }
   },
 };

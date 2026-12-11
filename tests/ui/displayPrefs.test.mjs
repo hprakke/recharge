@@ -14,7 +14,7 @@ test('G.1 bad or missing prefs fall back to defaults', () => {
 
 test('G.2 known values are kept', () => {
   assert.deepEqual(parseDisplay('{"accent":"blue","scale":125,"font":"system","start":"library","contrast":true}'),
-    { accent: 'blue', scale: 125, font: 'system', start: 'library', contrast: true });
+    { accent: 'blue', scale: 125, font: 'system', start: 'library', contrast: true, compactNav: false });
 });
 
 test('G.3 apply writes data attributes and zoom; defaults clear them', () => {

@@ -10,7 +10,10 @@ import { glyphNavEnabled, setGlyphNav } from './glyphNav.js';
 import { panel, row, setSwitch, switchControl, type Section } from './ui.js';
 import { backgroundSection } from './appearanceBackground.js';
 import { selectControl } from '../components/select.js';
-import { ACCENTS, SCALES, START_PAGES, displayPrefs, saveDisplay, type FontChoice, type StartPage } from './display.js';
+import { ACCENTS, SCALES, START_PAGES, DEFAULT_DISPLAY, applyDisplay, displayPrefs, saveDisplay, type FontChoice, type StartPage } from './display.js';
+import { APPEARANCE_KEYS, makeBackup, readBackup } from './prefsTools.js';
+import { applyNavAnim } from './navAnim.js';
+import { applyGlyphNav } from './glyphNav.js';
 
 export function appearanceSection(): Section {
   const toggle = switchControl('Collapse the sidebar', isSidebarCollapsed(), (next) => setSidebarCollapsed(next));
@@ -75,6 +78,40 @@ export function appearanceSection(): Section {
   const font = selectControl([{ value: 'pixel', label: 'Pixel (VT323)' }, { value: 'system', label: 'System' }], { label: 'Font', value: prefs.font, onChange: (v) => { saveDisplay({ font: v as FontChoice }); } });
   const start = selectControl(START_PAGES.map((p) => ({ value: p.value, label: p.label })), { label: 'Start page', value: prefs.start, onChange: (v) => { saveDisplay({ start: v as StartPage }); } });
 
+  const compactNav = switchControl('Compact sidebar', prefs.compactNav, (next) => { saveDisplay({ compactNav: next }); setSwitch(compactNav, next); });
+
+  // Backup (G5): every Recharge preference kept on this device, never credentials.
+  const exportPrefs = button('Export', { kind: 'secondary', icon: 'download', onClick: () => {
+    const entries: Array<[string, string]> = [];
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k) entries.push([k, localStorage.getItem(k) || '']); } } catch { /* storage off */ }
+    const backup = makeBackup(entries);
+    const link = h('a', { attrs: { href: 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(backup, null, 2)), download: 'recharge-preferences.json' } });
+    document.body.appendChild(link); link.click(); link.remove();
+    toast(Object.keys(backup.values).length + ' preferences exported', 'success');
+  } });
+  const picker = h('input', { attrs: { type: 'file', accept: '.json,application/json' }, hidden: true }) as HTMLInputElement;
+  picker.addEventListener('change', () => {
+    const file = picker.files && picker.files[0];
+    if (!file) return;
+    void file.text().then((text) => {
+      const result = readBackup(text);
+      if ('error' in result) { toast(result.error, 'error'); return; }
+      try { for (const [k, v] of result.entries) localStorage.setItem(k, v); } catch { toast('Preferences could not be saved.', 'error'); return; }
+      toast(result.entries.length + ' preferences imported; reloading', 'success');
+      window.setTimeout(() => window.location.reload(), 900);
+    });
+    picker.value = '';
+  });
+  const importPrefs = button('Import', { kind: 'secondary', icon: 'folder', onClick: () => picker.click() });
+  // Reset (G6): the appearance choices on this device go back to their defaults.
+  const reset = button('Reset appearance', { kind: 'ghost', icon: 'refresh', onClick: () => {
+    try { for (const k of APPEARANCE_KEYS) localStorage.removeItem(k); } catch { /* storage off */ }
+    applyDisplay(DEFAULT_DISPLAY); applyNavAnim(); applyGlyphNav(); setSidebarCollapsed(false);
+    void pickTheme('auto');
+    toast('Appearance reset', 'success');
+    window.setTimeout(() => window.location.reload(), 600);
+  } });
+
   const background = backgroundSection();
   const node = h('div', { className: 'appearance-stack' });
   node.append(
@@ -88,7 +125,10 @@ export function appearanceSection(): Section {
       row('Interface scale', 'Makes everything bigger or smaller.', scale),
       row('High contrast', 'Brighter secondary text and stronger outlines.', contrast),
       row('Font', 'The pixel font, or your system font for easier reading.', font),
-      row('Start page', 'The page Recharge opens on.', start)
+      row('Start page', 'The page Recharge opens on.', start),
+      row('Compact sidebar', 'Smaller, tighter sidebar entries.', compactNav),
+      row('Back up preferences', 'Save your Recharge preferences to a file, or load them on another computer. Never includes your login.', h('div', { className: 'settings-row-wrap' }, exportPrefs, importPrefs, picker)),
+      row('Reset appearance', 'Theme, accent, scale, font and navigation back to their defaults.', reset)
     ),
     ...background.nodes
   );

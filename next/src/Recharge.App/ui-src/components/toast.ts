@@ -14,8 +14,24 @@ function container(): HTMLElement {
   return root;
 }
 
+/** The last toasts, newest first, for the "Recent notifications" sheet (G8). */
+export interface ToastRecord { text: string; kind: ToastKind; at: number }
+const history: ToastRecord[] = [];
+export const TOAST_HISTORY_MAX = 30;
+
+export function recordToast(list: ToastRecord[], entry: ToastRecord, max = TOAST_HISTORY_MAX): ToastRecord[] {
+  list.unshift(entry);
+  if (list.length > max) list.length = max;
+  return list;
+}
+
+export function toastHistory(): ToastRecord[] {
+  return history.slice();
+}
+
 /** A short-lived message at the bottom right. Pass `onClick` to make it act on a click (it still dismisses). */
 export function toast(text: string, kind: ToastKind = 'info', onClick?: () => void): HTMLElement {
+  recordToast(history, { text, kind, at: Date.now() });
   const node = h('div', {
     className: 'toast toast-' + kind + (onClick ? ' toast-clickable' : ''),
     attrs: { role: 'status' },

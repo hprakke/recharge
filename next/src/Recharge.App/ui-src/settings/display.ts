@@ -12,6 +12,8 @@ export interface DisplayPrefs {
   contrast: boolean;
   font: FontChoice;
   start: StartPage;
+  /** Shorter, smaller sidebar entries (G7). */
+  compactNav: boolean;
 }
 
 export const ACCENTS: Array<{ value: Accent; label: string; color: string }> = [
@@ -30,7 +32,7 @@ export const START_PAGES: Array<{ value: StartPage; label: string; hash: string 
   { value: 'last', label: 'Where I left off', hash: '' },
 ];
 
-export const DEFAULT_DISPLAY: DisplayPrefs = { accent: 'green', scale: 100, contrast: false, font: 'pixel', start: 'home' };
+export const DEFAULT_DISPLAY: DisplayPrefs = { accent: 'green', scale: 100, contrast: false, font: 'pixel', start: 'home', compactNav: false };
 
 const KEY = 'recharge.display';
 const LAST_KEY = 'recharge.lastRoute';
@@ -49,7 +51,7 @@ export function parseDisplay(text: string | null): DisplayPrefs {
   const scale = SCALES.includes(Number(raw.scale)) ? Number(raw.scale) : DEFAULT_DISPLAY.scale;
   const font: FontChoice = raw.font === 'system' ? 'system' : 'pixel';
   const start = START_PAGES.some((p) => p.value === raw.start) ? (raw.start as StartPage) : DEFAULT_DISPLAY.start;
-  return { accent, scale, contrast: raw.contrast === true, font, start };
+  return { accent, scale, contrast: raw.contrast === true, font, start, compactNav: raw.compactNav === true };
 }
 
 export function displayPrefs(from: Store | null = store()): DisplayPrefs {
@@ -71,6 +73,7 @@ export function applyDisplay(prefs: DisplayPrefs = displayPrefs(), root: RootLik
   if (prefs.accent === 'green') delete root.dataset.accent; else root.dataset.accent = prefs.accent;
   if (prefs.contrast) root.dataset.contrast = 'high'; else delete root.dataset.contrast;
   if (prefs.font === 'system') root.dataset.font = 'system'; else delete root.dataset.font;
+  if (prefs.compactNav) root.dataset.nav = 'compact'; else delete root.dataset.nav;
   if (prefs.scale === 100) root.style.removeProperty('zoom'); else root.style.setProperty('zoom', String(prefs.scale / 100));
 }
 
