@@ -8,6 +8,7 @@ description: Build and launch the Recharge app (next/) on Windows (live devtools
 Windows: steps below (WebView2 + `tools/run-app.ps1`). Linux: see the Linux section. Ad-hoc output lands in `.run-app/` (gitignored); evidence for a backlog item goes in `.backlog/items/<#>-<slug>/evidence/`.
 
 1. **Launch:** `powershell -ExecutionPolicy Bypass -File tools/run-app.ps1 [-Route '#/settings'] [-RealData] [-NoBuild] [-Visible]`
+   - From Git Bash, prefix `MSYS_NO_PATHCONV=1` to any command carrying a `#/...` route (`-Route`, `devtools.js eval "location.hash='#/x'"`): MSYS rewrites `/settings` into `C:/Program Files/Git/settings` and the app shows Not found.
    The window opens **off-screen and without focus** by default, so tests never take over the user's screen; drive it only through `tools/devtools.js` / `ui-snapshot.mjs` (CDP), never real mouse/keys. `-Visible` keeps it on screen (only when the user wants to watch).
    - Builds the UI + app (Debug, win-x64), starts it with devtools on port 9222, waits until the page loads.
    - Default data is isolated (`.run-app/data`): logged out, empty library. Use `-RealData` only when the bug needs the
