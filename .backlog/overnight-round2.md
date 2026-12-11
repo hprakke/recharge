@@ -4,16 +4,16 @@ Same rules as round 1 (local only, no live writes, no game runs, tests for every
 `[=]` already existed, `[-]` dropped (reason).
 
 ## Amplifier (B)
-- [ ] B1. Measure tool: drag to see distance in tiles (dx, dy, length)
-- [ ] B2. Snap-to-grid toggle for free-placed objects
-- [ ] B3. Rotate / flip a selection (where the content supports it)
-- [ ] B4. Editor-only note pins on the map (not exported to the game)
-- [ ] B5. Brush ghost preview under the cursor before placing
-- [ ] B6. Map info editor: description and #tags with a live library-card preview
-- [ ] B7. Playtest: course timer and best time per course (kept per map)
-- [ ] B8. Playtest: death markers heatmap overlay
-- [ ] B9. Local version history: last 20 saves with restore
-- [ ] B10. Select-all-of-kind (all spikes, all triggers…)
+- [x] B1. Measure tool: drag to see distance in tiles (dx, dy, length)
+- [x] B2. Snap-to-grid toggle for free-placed objects
+- [x] B3. Rotate / flip a selection (where the content supports it)
+- [x] B4. Editor-only note pins on the map (not exported to the game)
+- [x] B5. Brush ghost preview under the cursor before placing
+- [x] B6. Map info editor: description and #tags with a live library-card preview
+- [x] B7. Playtest: course timer and best time per course (kept per map)
+- [x] B8. Playtest: death markers heatmap overlay
+- [x] B9. Local version history: last 20 saves with restore
+- [x] B10. Select-all-of-kind (all spikes, all triggers…)
 
 ## Library / Home (C)
 - [x] C1. Collections: make named lists of items, add/remove from the detail panel
@@ -28,16 +28,16 @@ Same rules as round 1 (local only, no live writes, no game runs, tests for every
 - [x] C10. Detail panel: keyboard next/previous item (J/K)
 
 ## Social (E)
-- [ ] E1. Emoji picker: recently used row
-- [ ] E2. Click a reply quote to jump to and highlight the original
-- [ ] E3. Basic formatting in messages: **bold**, *italic*, `code`, code blocks, spoilers
-- [ ] E4. Hub item links in messages render as item cards
-- [ ] E5. Polls in channels and groups (server-stored, one vote each, change vote)
-- [ ] E6. Events in servers: title, time, RSVP going/maybe
-- [ ] E7. Private notes on a user (kept locally)
-- [ ] E8. Block a user: their DMs and friend requests are refused (server-side)
-- [ ] E9. Custom status text with optional expiry
-- [ ] E10. Channel categories collapse, remembered per server
+- [x] E1. Emoji picker: recently used row
+- [x] E2. Click a reply quote to jump to and highlight the original
+- [x] E3. Basic formatting in messages: **bold**, *italic*, `code`, code blocks, spoilers
+- [x] E4. Hub item links in messages render as item cards
+- [x] E5. Polls in channels and groups (server-stored, one vote each, change vote)
+- [x] E6. Events in servers: title, time, RSVP going/maybe
+- [x] E7. Private notes on a user (kept locally)
+- [x] E8. Block a user: their DMs and friend requests are refused (server-side)
+- [x] E9. Custom status text with optional expiry
+- [x] E10. Channel categories collapse, remembered per server
 
 ## In-game (F) — built + staged, in-game check pending the user
 - [x] F1. Emote wheel (hold a key, pick an emote shown over your head to others)

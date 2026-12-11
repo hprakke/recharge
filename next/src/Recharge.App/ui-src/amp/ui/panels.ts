@@ -51,6 +51,8 @@ const TOOL_ICONS: Record<string, string> = {
   frame: '<rect x="4" y="5.5" width="12" height="9"/>',
   ellipse: '<ellipse cx="10" cy="10" rx="7" ry="5"/>',
   ellipseFill: '<ellipse cx="10" cy="10" rx="7" ry="5" fill="currentColor" stroke="none"/>',
+  measure: '<path d="M3.5 13.5 L13.5 3.5 L16.5 6.5 L6.5 16.5 Z"/><path d="M7 10 L8.5 11.5 M9.5 7.5 L11 9 M12 5 L13.5 6.5"/>',
+  note: '<path d="M10 17 C10 17 4.5 11.5 4.5 8 A5.5 5.5 0 0 1 15.5 8 C15.5 11.5 10 17 10 17 Z"/><circle cx="10" cy="8" r="1.8"/>',
   replace: '<path d="M4 7.5 H13"/><path d="M11 5.5 L13 7.5 L11 9.5"/><path d="M16 12.5 H7"/><path d="M9 10.5 L7 12.5 L9 14.5"/>',
 };
 
