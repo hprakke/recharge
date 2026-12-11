@@ -29,6 +29,7 @@ public sealed class RechargeNetModule : IBuiltinModule, IRechargeMod
     public void OnLoad(IRechargeHost host)
     {
         MpNetworkManager.Host = host;
+        MpKeys.Load();          // keys.txt (M8): every DOTnet key below reads it
         ModeSaveFile.PutBackUnfinished(); // a co-op round that never ended (quit, crash) left its snapshot: the clean save
         MpGhostSpace.Install(host.Events);
         MpMenuBuilder.Install(host.PauseMenu);
@@ -38,7 +39,8 @@ public sealed class RechargeNetModule : IBuiltinModule, IRechargeMod
         var hostPanel = hostPanelGo.AddComponent<HostPanelController>();
         hostPanel.Init(host);
         MpExtras.Install(host); // F5/F9 practice, F7 speedrun timer, F8 FPS/ping, lobby pings and rank badges
-        MpSocial.Install();     // B emote wheel, Tab player list, V spectator camera
+        MpSocial.Install();     // B emote wheel, Tab player list, V spectator camera, Alt+1-8 quick chat
+        MpInGame.Install();     // F1 name tags, F2 course bests, F3 input display, key clash report
 
         PauseMenuHelper.OnMenuReady(host, menu =>
         {

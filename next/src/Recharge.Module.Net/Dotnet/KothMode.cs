@@ -149,8 +149,26 @@ internal sealed class KothMode
 			_banner.text = (w < 0 ? "<color=#ffd166>DRAW</color>" : w == _localId ? "<color=#ffd166>KING OF THE HILL!</color>" : "<color=#ffd166>" + MpHudKit.NameOf(w, _localId) + " wins</color>")
 				+ (summary.Mvp >= 0 ? "\n<size=40%>MVP " + MpHudKit.NameOf(summary.Mvp, _localId) + " · " + _rules.ScoreOf(summary.Mvp).ToString("0") + "s on the hill</size>" : "");
 			_bannerUntil = Time.unscaledTime + 8f;
+			ShowResults();
 		}
 		_banner.gameObject.SetActive(Time.unscaledTime < _bannerUntil);
+	}
+
+	// The results screen (M6): places by hill time, MVP the longest on the hill (Recharge.Net's RoundMvp).
+	private void ShowResults()
+	{
+		var places = _rules.Placements();
+		var rows = places.OrderBy(kv => kv.Value).ThenByDescending(kv => _rules.ScoreOf(kv.Key)).ThenBy(kv => kv.Key).Select(kv => new MpResultsScreen.Row
+		{
+			Place = kv.Value,
+			Name = MpHudKit.NameOf(kv.Key, _localId),
+			Time = _rules.ScoreOf(kv.Key).ToString("0.0") + "s",
+			Detail = kv.Key == _rules.Winner ? "king" : "",
+			Mine = kv.Key == _localId,
+		}).ToList();
+		var mvp = RoundMvp.Hill(_rules.Scores);
+		MpResultsScreen.Show("KING OF THE HILL", "first to " + (int)_rules.Target + "s on the hill · click to close", rows,
+			"Seconds on the hill, alone.", mvp?.Line(MpHudKit.NameOf(mvp.Id, _localId)));
 	}
 
 	public void End()

@@ -18,21 +18,24 @@ using UnityEngine.SceneManagement;
 /// <item>V / Shift+V: the spectator camera (F5), cycling through the players still in play. Only while you aren't
 /// playing a competitive round yourself (<see cref="SpectateCycle"/>). The camera is moved for rendering only and put
 /// back afterwards, so the game's own camera follow never sees it.</item>
+/// <item>Alt (hold) + 1-8: quick chat (M4), a phrase from keys.txt sent as an ordinary chat line (so older clients
+/// show it too), rate limited by Recharge.Net's <see cref="QuickChat"/>.</item>
 /// </list>
+/// The keys are the defaults; all come from keys.txt (<see cref="MpKeys"/>, M8).
 /// Only in a lobby, and never while typing in chat.
 /// </summary>
 internal sealed class MpSocial : MonoBehaviour
 {
 	public static MpSocial Instance { get; private set; }
 
-	public const Key EmoteKey = Key.B, ListKey = Key.Tab, SpectateKey = Key.V;
 	private const float WheelRadius = 190f;   // canvas units (1080 reference height)
 	private const float DeadZone = 45f;
 
 	private GameObject _hud;
 	private RectTransform _wheel;
 	private readonly List<TextMeshProUGUI> _slots = new List<TextMeshProUGUI>();
-	private TextMeshProUGUI _wheelHint, _listText, _spectateText;
+	private TextMeshProUGUI _wheelHint, _listText, _spectateText, _quickHint;
+	private QuickChat _quick;
 	private UnityEngine.UI.Image _listBack;
 	private readonly Dictionary<int, TextMeshProUGUI> _bubbles = new Dictionary<int, TextMeshProUGUI>();
 	private readonly EmoteBoard _emotes = new EmoteBoard();
@@ -84,6 +87,10 @@ internal sealed class MpSocial : MonoBehaviour
 		_spectateText = MpHudKit.Text(t, "Spectate", new Vector2(0.5f, 0f), new Vector2(0, 80), new Vector2(1000, 40), 24, TextAlignmentOptions.Center);
 		_spectateText.gameObject.SetActive(false);
 
+		_quick = new QuickChat(MpKeys.Bindings.Phrases);
+		_quickHint = MpHudKit.Text(t, "QuickChat", new Vector2(0.5f, 0f), new Vector2(0, 130), new Vector2(1700, 40), 22, TextAlignmentOptions.Center);
+		_quickHint.gameObject.SetActive(false);
+
 		RenderPipelineManager.beginCameraRendering += BeforeRender;
 		RenderPipelineManager.endCameraRendering += AfterRender;
 	}
@@ -115,7 +122,8 @@ internal sealed class MpSocial : MonoBehaviour
 		bool keys = inLobby && inWorld && !paused && kb != null && !Typing();
 
 		TickWheel(mgr, keys ? kb : null);
-		DrawList(mgr, keys && kb[ListKey].isPressed);
+		TickQuickChat(mgr, keys ? kb : null);
+		DrawList(mgr, keys && MpKeys.Held(kb, "playerList"));
 		TickSpectate(mgr, keys ? kb : null, inLobby && inWorld);
 		DrawBubbles(mgr, inLobby && inWorld);
 	}
@@ -124,7 +132,7 @@ internal sealed class MpSocial : MonoBehaviour
 
 	private void TickWheel(MpNetworkManager mgr, Keyboard kb)
 	{
-		bool held = kb != null && kb[EmoteKey].isPressed;
+		bool held = kb != null && MpKeys.Held(kb, "emote");
 		if (!held) _waitRelease = false;
 		if (_waitRelease) held = false; // picked with a number key: closed until B is let go
 		if (held && !_wheelOpen) { _wheelOpen = true; _wheelPick = -1; }
@@ -200,6 +208,23 @@ internal sealed class MpSocial : MonoBehaviour
 		}
 	}
 
+	// --- quick chat (M4) ----------------------------------------------------------------------------------------
+
+	private void TickQuickChat(MpNetworkManager mgr, Keyboard kb)
+	{
+		bool held = kb != null && !_wheelOpen && MpKeys.Held(kb, "quickChat");
+		_quickHint.gameObject.SetActive(held);
+		if (!held) return;
+		_quickHint.text = "<color=#ffd166>Quick chat</color>   <color=#ffffffcc>" + MpNetworkManager.SanitizeForRichText(_quick.Hint()) + "</color>";
+		for (int i = 0; i < _quick.Phrases.Count && i < 9; i++)
+		{
+			if (!kb[Key.Digit1 + i].wasPressedThisFrame && !kb[Key.Numpad1 + i].wasPressedThisFrame) continue;
+			var phrase = _quick.Send(i, Now);
+			if (phrase != null) mgr?.SendChat(phrase);
+			break;
+		}
+	}
+
 	// --- player list (F3) --------------------------------------------------------------------------------------
 
 	private void DrawList(MpNetworkManager mgr, bool show)
@@ -256,7 +281,7 @@ internal sealed class MpSocial : MonoBehaviour
 		if (!allowed) { _spectate.Stop(); _spectateText.gameObject.SetActive(false); return; }
 		var live = panel != null ? panel.LivePlayers(mgr) : mgr.LastSnapshotPlayers.Select(p => p.id).ToList();
 		live = live.Where(id => MpGhostManager.GetGhostRoot(id) != null).ToList();
-		if (kb != null && kb[SpectateKey].wasPressedThisFrame)
+		if (kb != null && MpKeys.Pressed(kb, "spectate"))
 		{
 			bool back = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
 			_spectate.Step(live, !back);
@@ -266,7 +291,7 @@ internal sealed class MpSocial : MonoBehaviour
 		_spectateText.gameObject.SetActive(on);
 		if (on)
 			_spectateText.text = "Spectating <color=#ffd166>" + MpHudKit.NameOf(_spectate.Target, mgr.LocalPlayerId) + "</color>   <size=75%><color=#ffffffaa>"
-				+ SpectateKey + " next · Shift+" + SpectateKey + " back · past the last: you</color></size>";
+				+ MpKeys.Name("spectate") + " next · Shift+" + MpKeys.Name("spectate") + " back · past the last: you</color></size>";
 	}
 
 	private void BeforeRender(ScriptableRenderContext ctx, Camera cam)

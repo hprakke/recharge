@@ -10,7 +10,8 @@ using UnityEngine.SceneManagement;
 using JsonObject = Recharge.Core.Json.JsonObject;
 
 /// <summary>
-/// Small always-on DOTnet extras, each on a function key (the others: F4 lobby panel, F6 ranks):
+/// Small always-on DOTnet extras, each on a function key (the others: F4 lobby panel, F6 ranks). Keys are the defaults;
+/// all come from keys.txt (<see cref="MpKeys"/>, M8):
 /// <list type="bullet">
 /// <item>F5 / F9: practice save / load position (only outside multiplayer, Recharge.Net's PracticeRules).</item>
 /// <item>F7: the speedrun timer overlay, with a split per map and the best kept per map (Recharge.Net's SpeedrunSplits);
@@ -27,7 +28,6 @@ internal sealed class MpExtras : MonoBehaviour
 	public static MpExtras Instance { get; private set; }
 	public static readonly PingTracker Pings = new PingTracker();
 
-	private const Key SaveKey = Key.F5, LoadKey = Key.F9, TimerKey = Key.F7, ReadoutKey = Key.F8;
 	private const string TimerPref = "RechargeSpeedrunTimer", ReadoutPref = "RechargeFpsReadout";
 	private const float BadgeInterval = 10f;
 
@@ -157,10 +157,10 @@ internal sealed class MpExtras : MonoBehaviour
 			_slotWorld = new Vector2((float)x, (float)y);
 			_slotScene = scene;
 			_hasSlot = true;
-			Toast("Position saved  <color=#ffffff88>(" + LoadKey + " to load)</color>", 1.5f);
+			Toast("Position saved  <color=#ffffff88>(" + MpKeys.Name("practiceLoad") + " to load)</color>", 1.5f);
 			return;
 		}
-		if (!_hasSlot || _slotScene != scene) { Toast("No saved position here  <color=#ffffff88>(" + SaveKey + " to save)</color>", 1.5f); return; }
+		if (!_hasSlot || _slotScene != scene) { Toast("No saved position here  <color=#ffffff88>(" + MpKeys.Name("practiceSave") + " to save)</color>", 1.5f); return; }
 		var pos = (Vector2)MpOrigin.ToLocal(_slotWorld.x, _slotWorld.y);
 		movement.transform.position = pos;
 		var body = movement.GetComponent<Rigidbody2D>();
@@ -251,14 +251,14 @@ internal sealed class MpExtras : MonoBehaviour
 		if (kb != null && !Typing())
 		{
 			bool ctrl = kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed;
-			if (kb[TimerKey].wasPressedThisFrame)
+			if (MpKeys.Pressed(kb, "speedrunTimer"))
 			{
 				if (ctrl) { _splits.Restart(Now); Toast("Timer restarted", 1f); }
 				else { _showTimer = !_showTimer; PlayerPrefs.SetInt(TimerPref, _showTimer ? 1 : 0); PlayerPrefs.Save(); }
 			}
-			if (kb[ReadoutKey].wasPressedThisFrame) { _showReadout = !_showReadout; PlayerPrefs.SetInt(ReadoutPref, _showReadout ? 1 : 0); PlayerPrefs.Save(); }
-			if (kb[SaveKey].wasPressedThisFrame) Practice(true);
-			if (kb[LoadKey].wasPressedThisFrame) Practice(false);
+			if (MpKeys.Pressed(kb, "fpsReadout")) { _showReadout = !_showReadout; PlayerPrefs.SetInt(ReadoutPref, _showReadout ? 1 : 0); PlayerPrefs.Save(); }
+			if (MpKeys.Pressed(kb, "practiceSave")) Practice(true);
+			if (MpKeys.Pressed(kb, "practiceLoad")) Practice(false);
 		}
 
 		bool inMenu = SceneManager.GetActiveScene().name == "MainMenu";
